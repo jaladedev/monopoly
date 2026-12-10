@@ -51,6 +51,8 @@ export interface RemoteGame {
   /** Per seat: when the seat hold runs out (ms epoch) for a player who is offline, else null. */
   holdUntil?: (number | null)[];
   isHost?: boolean;
+  /** Resign from the online game and leave the room. */
+  onResign?: () => void;
   /** Host: let a bot play this seat. */
   onBot?: (seat: number) => void;
 }
@@ -193,7 +195,8 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
     return <PauseScreen state={state} seat={seat} canManage={mine}
       onResume={() => setMenu(null)} onLog={() => setMenu('log')} onDeck={() => setMenu('deck')}
       onManage={() => { setMenu(null); setPanel({ kind: 'portfolio' }); }}
-      onLeave={() => router.push('/')} />;
+      onLeave={() => router.push('/')}
+      onResign={remote?.onResign} />;
   }
   if (menu === 'deck') return <DeckScreen state={state} onBack={() => setMenu('pause')} />;
   if (menu === 'log') return <LogScreen state={state} colors={colors} onBack={() => setMenu('pause')} />;

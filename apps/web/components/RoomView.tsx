@@ -32,7 +32,7 @@ function Connected({ code, name, create }: { code: string; name: string; create:
 
   const viewer = game ? game.seats.findIndex((s) => s.id === me) : -1;
   if (game && seats && viewer >= 0) {
-    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem, holdUntil, isHost: game.seats[viewer]!.id === game.hostId, onBot: (seat) => room.letBot(game.seats[seat]!.id) }} />;
+    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem, holdUntil, isHost: game.seats[viewer]!.id === game.hostId, onBot: (seat) => room.letBot(game.seats[seat]!.id), onResign: () => { room.resign(); forgetRoom(code); router.push('/online'); } }} />;
   }
   if (lobby && me !== null) {
     return <LobbyScreen lobby={lobby} me={me} reconnecting={room.link === 'reconnecting'} problem={room.problem}

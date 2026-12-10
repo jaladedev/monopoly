@@ -8,6 +8,8 @@ export type ClientMsg =
   | { t: 'ready'; ready: boolean }
   | { t: 'start'; options?: Pick<GameOptions, 'startCash' | 'jackpot' | 'auctionOnDecline' | 'buildEvenly'> }
   | { t: 'act'; action: Action }
+  /** Leave the game for good, on or off your turn. Your streets go back to the bank. */
+  | { t: 'resign' }
   /** Host only: let a bot play an offline player's seat now. */
   | { t: 'bot'; id: number };
 

@@ -27,7 +27,7 @@
 - [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning
 - [ ] Reconnect: bot after 2 missed turns instead of a timer; pause the turn timers while a player is away
 - [ ] In-game chat, profile and sign in
-- [ ] Leave room mid-game: a way to resign
+- [x] Leave room mid-game: Resign and leave on the pause menu (engine `resign`, room message `resign`)
 
 ## Room server
 - [ ] One bot move per alarm so the UI can animate

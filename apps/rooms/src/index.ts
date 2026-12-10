@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, setReady, takeover, toPublic } from '@lagos/engine';
+import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, resign, setReady, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
@@ -139,6 +139,13 @@ export class Room extends DurableObject<Env> {
         }
         // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
         await this.ctx.storage.put('state', await this.drive(l, reduce(state, action)));
+        await this.broadcast(l);
+      } else if (msg.t === 'resign') {
+        const state = await this.ctx.storage.get<GameState>('state');
+        const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+        const seat = seatIds.indexOf(id);
+        if (!state || seat < 0) throw new LobbyError('started', 'The game has not started.');
+        await this.ctx.storage.put('state', await this.drive(l, resign(state, seat)));
         await this.broadcast(l);
       } else if (msg.t === 'bot') {
         takeover(l, id, msg.id);

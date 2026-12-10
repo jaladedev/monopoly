@@ -115,6 +115,43 @@ function bankrupt(s: GameState, from: number, to: number | null, owed: number): 
   checkWinner(s);
 }
 
+/**
+ * A player leaves the game for good, on or off their own turn. Their cash vanishes, their streets go back to
+ * the bank (houses sold), and the game carries on without them: a pending trade with them is cancelled, an
+ * auction goes on without their bids, and if it was their turn play moves to the next player.
+ */
+export function resign(prev: GameState, seat: number): GameState {
+  const s = clone(prev);
+  const p = s.players[seat];
+  if (!p || p.bankrupt || s.phase === 'over') return s;
+  const wasTurn = s.turn === seat;
+  if (s.trade && (s.trade.from === seat || s.trade.to === seat)) {
+    const t = s.trade; s.trade = null; s.phase = t.resume;
+    s.log.push(`The trade with ${p.name} was cancelled`);
+  }
+  const auction = s.auction; const debt = s.debt;
+  for (const deck of p.jailCards.splice(0)) s.decks[deck].discard.push(`${deck}:${deck === 'owambe' ? 6 : 8}`);
+  bankrupt(s, seat, null, 0);
+  s.log.push(`${p.name} resigned`);
+  if (s.winner !== null) return s;
+  if (wasTurn) {
+    s.doublesInRow = 0; s.lastRollDouble = false;
+    let next = s.turn;
+    do { next = (next + 1) % s.players.length; if (next === 0) s.round++; } while (s.players[next]!.bankrupt);
+    s.turn = next; s.phase = 'roll';
+    return s;
+  }
+  // Someone else's turn: bankrupt() cleared the auction and debt, which belong to the game, not to the resigner.
+  if (debt) s.debt = debt.to === seat ? { ...debt, to: null } : debt;
+  if (auction) {
+    s.auction = auction;
+    if (auction.highBidder === seat) { auction.highBidder = null; auction.high = 0; }
+    auction.passed.push(seat);
+    if (auction.toAct === seat) advanceAuction(s, seat);
+  }
+  return s;
+}
+
 /** Cash a player could raise by mortgaging everything and selling every house. */
 function liquidationValue(s: GameState, who: number): number {
   let v = 0;

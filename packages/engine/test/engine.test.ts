@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -535,5 +535,69 @@ describe('house rules', () => {
     const b = reduce(loose, { type: 'BUILD', square: set[0]! });
     expect(() => reduce(a, { type: 'BUILD', square: set[0]! })).toThrow(/evenly/);
     expect(reduce(b, { type: 'BUILD', square: set[0]! }).holdings[set[0]!]!.houses).toBe(2);
+  });
+});
+
+describe('resign', () => {
+  it('passes the turn on and returns streets to the bank when the current player resigns', () => {
+    let s = base();
+    s.holdings[1] = { owner: 0, houses: 0, mortgaged: false };
+    s = resign(s, 0);
+    expect(s.players[0]!.bankrupt).toBe(true);
+    expect(s.holdings[1]).toBeUndefined();
+    expect(s.turn).toBe(1);
+    expect(s.phase).toBe('roll');
+    expect(s.log.at(-1)).toContain('resigned');
+  });
+
+  it('keeps the game going when a player resigns out of turn', () => {
+    const s = resign(base(), 2);
+    expect(s.turn).toBe(0);
+    expect(s.players[2]!.bankrupt).toBe(true);
+    expect(s.phase).toBe('roll');
+  });
+
+  it('ends the game when only one player is left', () => {
+    let s = createGame(['A', 'B'], 7);
+    s = resign(s, 1);
+    expect(s.phase).toBe('over');
+    expect(s.winner).toBe(0);
+  });
+
+  it('cancels a trade the resigner is part of', () => {
+    let s = base();
+    s.players[0]!.cash = 1500;
+    s = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: { cash: 100, squares: [], jailCards: 0 }, get: { cash: 0, squares: [], jailCards: 0 } });
+    s = resign(s, 1);
+    expect(s.trade).toBeNull();
+    expect(s.phase).toBe('roll');
+    expect(s.turn).toBe(0);
+  });
+
+  it('lets an auction carry on without the resigner', () => {
+    let s = base();
+    s.phase = 'auction';
+    s.auction = { square: 1, high: 50, highBidder: 1, passed: [], toAct: 2 };
+    const out = resign(s, 1);
+    expect(out.phase).toBe('auction');
+    expect(out.auction!.highBidder).toBeNull();
+    expect(out.auction!.toAct).toBe(2);
+    const done = resign(out, 2); // everyone else gone: the auction is not stuck
+    expect(done.phase).toBe('over');
+  });
+
+  it('closes the auction if the only other bidder resigns while the high bidder waits', () => {
+    let s = base();
+    s.players[2]!.bankrupt = true;
+    s.phase = 'auction';
+    s.auction = { square: 1, high: 50, highBidder: 1, passed: [], toAct: 0 };
+    s.turn = 0;
+    const out = resign(s, 0);
+    expect(out.phase).toBe('over');
+  });
+
+  it('is a no-op for a player who is already out', () => {
+    const s = resign(base(), 2);
+    expect(resign(s, 2)).toEqual(s);
   });
 });

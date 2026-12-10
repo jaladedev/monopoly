@@ -1,12 +1,16 @@
+import { useState } from 'react';
 import Link from 'next/link';
 import { CARDS } from '@lagos/engine';
 import type { Card, DeckName, GameState } from '@lagos/engine';
 import { Dot } from './ui';
 
-export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, onManage, onLeave }: {
+export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, onManage, onLeave, onResign }: {
   state: GameState; seat: number; canManage: boolean;
   onResume: () => void; onLog: () => void; onDeck: () => void; onManage: () => void; onLeave: () => void;
+  /** Online games only: leave for good. Asks to confirm first. */
+  onResign?: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const row = { color: 'inherit', textDecoration: 'none', background: 'none', border: 0, width: '100%', fontSize: 15, textAlign: 'left' as const };
   return (
     <main className="screen dark" style={{ paddingTop: 44 }} aria-label="Paused">
@@ -21,8 +25,17 @@ export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, o
       </div>
       <div className="spacer" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <button className="btn orange" autoFocus onClick={onResume}>Resume</button>
-        <button className="btn ghost" onClick={onLeave}>Leave game</button>
-        <p className="center">Your game stays saved on this phone.</p>
+        {onResign ? (confirming
+          ? <>
+              <p className="center" role="alert">Leave for good? Your cash is lost and your properties go back to the bank.</p>
+              <button className="btn ghost" onClick={onResign}>Yes, resign</button>
+              <button className="btn ghost" onClick={() => setConfirming(false)}>Stay in the game</button>
+            </>
+          : <button className="btn ghost" onClick={() => setConfirming(true)}>Resign and leave</button>)
+          : <>
+              <button className="btn ghost" onClick={onLeave}>Leave game</button>
+              <p className="center">Your game stays saved on this phone.</p>
+            </>}
       </div>
     </main>
   );
