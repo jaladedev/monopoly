@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGame } from '@lagos/engine';
+import { QUICK_CHATS, createGame } from '@lagos/engine';
 import type { Action, PublicLobby } from '@lagos/engine';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -188,5 +188,30 @@ describe('public rooms', () => {
     vi.doMock('next/navigation', () => ({ useRouter: () => ({ push }) }));
     render(<OnlineScreen />);
     expect(screen.getByRole('switch', { name: 'Show my room in the public list' }).getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('table talk', () => {
+  const seats = [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Amaka', color: '#D4468B', bot: null }];
+  const state = createGame(['Tunde', 'Amaka'], 7);
+  const said = [{ from: 2, name: 'Amaka', q: 3, at: 1 }, { from: 1, name: 'Tunde', q: 0, at: 2 }];
+
+  it('counts what I have not read, opens the chat, and sends a quick reply', () => {
+    const onChat = vi.fn();
+    render(<Game remote={{ state, seats, viewer: 0, send: vi.fn(), chat: said, me: 1, onChat }} />);
+    expect(screen.getByLabelText('1 new')).toBeTruthy(); // Amaka's message; my own does not count
+    fireEvent.click(screen.getByText(/^Chat/));
+    expect(screen.getByText('Table talk')).toBeTruthy();
+    expect(screen.getByText('Amaka')).toBeTruthy();
+    expect(screen.getByText('You')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Trade?' }));
+    expect(onChat).toHaveBeenCalledWith(QUICK_CHATS.indexOf('Trade?'));
+    fireEvent.click(screen.getByText('Close'));
+    expect(screen.queryByLabelText('1 new')).toBeNull(); // read now
+  });
+
+  it('has no chat button in games without a room', () => {
+    render(<Game remote={{ state, seats, viewer: 0, send: vi.fn() }} />);
+    expect(screen.queryByText(/^Chat/)).toBeNull();
   });
 });

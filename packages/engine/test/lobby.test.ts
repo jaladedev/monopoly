@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { QUICK_CHATS, isQuickChat } from '../src/chat';
 import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, listing, openRooms, recordActivity, recordMiss, setReady, takeBack, toPublic } from '../src/lobby';
 
 const add = (l: ReturnType<typeof emptyLobby>, name: string, token = `t-${name}`) => join(l, { name }, token).member;
@@ -204,5 +205,13 @@ describe('public room list', () => {
     const out = openRooms([e('OLD234', now - 40 * 60_000), e('A23456', now - 1000), e('B23456', now - 500), e('FULL23', now, 6)], now);
     expect(out.map((r) => r.code)).toEqual(['B23456', 'A23456']);
     expect(out[0]).not.toHaveProperty('at');
+  });
+});
+
+describe('quick chats', () => {
+  it('accepts only a position in the list', () => {
+    expect(isQuickChat(0)).toBe(true);
+    expect(isQuickChat(QUICK_CHATS.length - 1)).toBe(true);
+    for (const bad of [-1, QUICK_CHATS.length, 1.5, '1', null, undefined, NaN]) expect(isQuickChat(bad)).toBe(false);
   });
 });

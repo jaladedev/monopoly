@@ -1,6 +1,7 @@
 import type { Action, GameState } from './types';
 import type { GameOptions } from './engine';
 import type { LobbyErrorCode, PublicLobby } from './lobby';
+import type { ChatMsg } from './chat';
 
 /** Messages a browser sends to a room. */
 export type ClientMsg =
@@ -10,6 +11,8 @@ export type ClientMsg =
   | { t: 'act'; action: Action }
   /** Leave the game for good, on or off your turn. Your streets go back to the bank. */
   | { t: 'resign' }
+  /** Say one of the quick replies (index into QUICK_CHATS) to the table. */
+  | { t: 'chat'; q: number }
   /** Take your seat back from a bot that took over after missed turns. */
   | { t: 'back' }
   /** Host only: let a bot play an offline player's seat now. */
@@ -24,4 +27,7 @@ export type ServerMsg =
   | { t: 'lobby'; lobby: PublicLobby }
   | { t: 'state'; state: GameState; seats: RoomSeat[]; hostId: number | null }
   | { t: 'host'; id: number; name: string }
+  | { t: 'chat'; msg: ChatMsg }
+  /** The recent messages, sent to a player who has just joined or rejoined a game. */
+  | { t: 'chats'; list: ChatMsg[] }
   | { t: 'error'; code: LobbyErrorCode | 'bad_request' | 'not_your_turn' | 'no_game' | 'not_found'; message: string };

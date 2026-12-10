@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
+import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
 
 /** Where the rooms Worker lives. Set NEXT_PUBLIC_ROOMS_URL in production (wss://…workers.dev). */
 export const ROOMS_URL = (process.env.NEXT_PUBLIC_ROOMS_URL ?? 'ws://localhost:8787').replace(/\/$/, '');
@@ -74,6 +74,9 @@ export interface RoomApi {
   letBot: (id: number) => void;
   resign: () => void;
   takeBack: () => void;
+  /** Recent table talk, oldest first. */
+  chat: ChatMsg[];
+  sendChat: (q: number) => void;
   dismissHost: () => void;
 }
 
@@ -91,6 +94,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [fatal, setFatal] = useState<RoomError | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const meRef = useRef<number | null>(null);
   const create = useRef(opts.create === true);
@@ -117,6 +121,8 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
           case 'welcome': saveToken(code, m.token); meRef.current = m.id; create.current = false; setMe(m.id); setLink('open'); break;
           case 'lobby': setLobby(m.lobby); setProblem(null); break;
           case 'state': setGame({ state: m.state, seats: m.seats, hostId: m.hostId }); setProblem(null); break;
+          case 'chats': setChat(m.list); break;
+          case 'chat': setChat((c) => [...c, m.msg].slice(-30)); break;
           case 'host': if (m.id === meRef.current) setHostNotice(m.name); break;
           case 'error':
             if (FATAL.has(m.code)) { stop = true; setFatal(m); ws.close(); } else setProblem(m.message);
@@ -143,6 +149,8 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
     letBot: (id) => send({ t: 'bot', id }),
     resign: () => send({ t: 'resign' }),
     takeBack: () => send({ t: 'back' }),
+    chat,
+    sendChat: (q) => send({ t: 'chat', q }),
     dismissHost: () => setHostNotice(null),
   };
 }

@@ -5,5 +5,6 @@ export { createGame, reduce, rentFor, rentTable, stuckFee, clone, actingPlayer, 
 export type { GameOptions } from './engine';
 export * from './bots';
 export * from './timers';
+export * from './chat';
 export * from './lobby';
 export type * from './protocol';

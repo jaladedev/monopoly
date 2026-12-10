@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, join, listing, nextDeadline, openRooms, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
-import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
+import { CHAT_GAP_MS, CHAT_KEEP, IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, isQuickChat, join, listing, nextDeadline, openRooms, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
+import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
 
@@ -68,6 +68,8 @@ function cleanOptions(o: GameOptions | undefined): GameOptions {
  */
 export class Room extends DurableObject<Env> {
   private code = '';
+  /** When each player last spoke (memory only: losing it on hibernation just resets a one second limit). */
+  private lastChat = new Map<number, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -248,6 +250,17 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.put('state', await this.drive(l, resign(state, seat)));
         await this.schedule(l);
         await this.broadcast(l);
+      } else if (msg.t === 'chat') {
+        const me = l.members.find((m) => m.id === id);
+        if (!l.started || !me) throw new LobbyError('started', 'The game has not started.');
+        if (!isQuickChat(msg.q)) throw new Error('Pick one of the quick replies.');
+        const now = Date.now();
+        if (now - (this.lastChat.get(id) ?? 0) < CHAT_GAP_MS) throw new Error('Slow down a little.');
+        this.lastChat.set(id, now);
+        const chat: ChatMsg = { from: id, name: me.name, q: msg.q, at: now };
+        const kept = ((await this.ctx.storage.get<ChatMsg[]>('chat')) ?? []).concat(chat).slice(-CHAT_KEEP);
+        await this.ctx.storage.put('chat', kept);
+        this.everyone({ t: 'chat', msg: chat });
       } else if (msg.t === 'back') {
         takeBack(l, id);
         await this.ctx.storage.put('lobby', l);
@@ -285,6 +298,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put('lobby', l);
     await this.schedule(l);
     this.send(ws, { t: 'welcome', id: member.id, token: member.token });
+    if (l.started) this.send(ws, { t: 'chats', list: (await this.ctx.storage.get<ChatMsg[]>('chat')) ?? [] });
     await this.broadcast(l);
   }
 

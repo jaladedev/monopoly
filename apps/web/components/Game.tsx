@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reduce, timeoutAction, waitingFor } from '@lagos/engine';
-import type { Action, GameState, Trade } from '@lagos/engine';
+import type { Action, ChatMsg, GameState, Trade } from '@lagos/engine';
 import { Board } from './Board';
 import { Controls } from './Controls';
 import { Dice } from './Dice';
 import { EventCard } from './EventCard';
 import { AuctionScreen, BuyScreen, GoSlowScreen, JailScreen, RaiseCashScreen, TaxScreen, TradeReviewScreen } from './screens/Decisions';
 import { GameOverScreen } from './screens/GameOver';
+import { ChatScreen } from './screens/Chat';
 import { DeckScreen, LogScreen, PauseScreen } from './screens/Menu';
 import { BuildScreen, DeedScreen, PortfolioScreen, PortfolioSplit } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
@@ -56,6 +57,10 @@ export interface RemoteGame {
   onResign?: () => void;
   /** A bot took my seat after missed turns; take it back. */
   onBack?: () => void;
+  /** Table talk: recent messages, my member id, and how to say a quick reply. Without onChat there is no chat button. */
+  chat?: ChatMsg[];
+  me?: number | null;
+  onChat?: (q: number) => void;
   /** Host: let a bot play this seat. */
   onBot?: (seat: number) => void;
 }
@@ -73,7 +78,8 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
   const router = useRouter();
   const [prefs] = useSettings();
   const tablet = useIsTablet();
-  const [menu, setMenu] = useState<null | 'pause' | 'log' | 'deck'>(null);
+  const [menu, setMenu] = useState<null | 'pause' | 'log' | 'deck' | 'chat'>(null);
+  const [seenChat, setSeenChat] = useState(0); // how many messages I have looked at
   const [session, setSession] = useState<Session | null | undefined>(undefined); // undefined = still loading
   const ref = useRef<Session | null>(null);
   const [rolls, setRolls] = useState(0);
@@ -183,6 +189,7 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
   const away = seats.map((x, i) => !!x.bot || (!!remote && i !== remote.viewer));
   const botActing = !!away[seat];
   const lines = state.log.slice(-3).reverse();
+  const unreadChat = remote?.chat ? remote.chat.slice(seenChat).filter((m) => m.from !== remote.me).length : 0;
 
   const bots = seats.map((s) => !!s.bot);
 
@@ -209,6 +216,9 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
       onManage={() => { setMenu(null); setPanel({ kind: 'portfolio' }); }}
       onLeave={() => router.push('/')}
       onResign={remote?.onResign} />;
+  }
+  if (menu === 'chat' && remote?.onChat) {
+    return <ChatScreen chat={remote.chat ?? []} me={remote.me ?? null} onSend={remote.onChat} onClose={() => { setSeenChat(remote.chat?.length ?? 0); setMenu(null); }} />;
   }
   if (menu === 'deck') return <DeckScreen state={state} onBack={() => setMenu('pause')} />;
   if (menu === 'log') return <LogScreen state={state} colors={colors} onBack={() => setMenu('pause')} />;
@@ -270,7 +280,14 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
       <div className="game-top">
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
           <h1>Lagos Tycoon</h1>
-          <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 0 8px 8px' }} onClick={() => setMenu('pause')}>Menu</button>
+          <span>
+            {remote?.onChat && (
+              <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 8px' }} onClick={() => setMenu('chat')}>
+                Chat{unreadChat > 0 ? <b aria-label={`${unreadChat} new`} style={{ marginLeft: 6, background: '#F28C28', color: '#14201A', borderRadius: 10, padding: '1px 7px', fontSize: 12 }}>{unreadChat}</b> : null}
+              </button>
+            )}
+            <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 0 8px 8px' }} onClick={() => setMenu('pause')}>Menu</button>
+          </span>
         </div>
         <p>Round {state.round}{state.rules.jackpot ? ` · Jackpot ${naira(state.jackpot)}` : ''}</p>
 
