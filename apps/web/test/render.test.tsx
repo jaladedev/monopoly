@@ -19,6 +19,14 @@ describe('screens render from real engine state', () => {
     expect(html).toContain('dice');
   });
 
+  it('describes owners, houses and cash on the board when Screen reader hints is on', () => {
+    const s = createGame(['Tunde', 'Amaka'], 3);
+    s.holdings[1] = { owner: 0, houses: 2, mortgaged: false };
+    const html = renderToStaticMarkup(<Board state={s} colors={COLORS} active={0} detailed><span>dice</span></Board>);
+    expect(html).toContain('Tunde is on GO, ₦1,500 cash, owns Mushin, 2 houses');
+    expect(html).toContain('Amaka is on GO, ₦1,500 cash, owns nothing');
+  });
+
   it('offers Roll dice at the start of a turn', () => {
     const s = createGame(['Tunde', 'Amaka'], 3);
     expect(renderToStaticMarkup(<Controls state={s} seat={0} send={noop} onManage={noop} onTrade={noop} />)).toContain('Roll dice');

@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
       </head>
-      <body><SettingsApplier />{children}</body>
+      <body><SettingsApplier /><div id="sr-live" className="sr-only" role="status" aria-live="polite" />{children}</body>
     </html>
   );
 }

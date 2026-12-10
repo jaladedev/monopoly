@@ -17,7 +17,8 @@
 - [x] Tablet layouts (board, trade, properties), shown from 900px wide
 - [x] Sound effects (synthesised in the browser with Web Audio, no files; the Sound toggle turns them off)
 - [ ] Translations (Language choice is saved; only English text exists)
-- [ ] Screen reader hints and Data saver are saved but not used yet
+- [x] Screen reader hints: new log lines are read out and the board label lists owners, houses and cash
+- [ ] Data saver is saved but not used yet (nothing downloads in offline play; it matters once online rooms exist)
 - [ ] Rules screen is read-only: turn timer, auction-on-decline and build-evenly are not engine options
 - [ ] Host, join, lobby, online rooms, chat, reconnect and profile screens
 

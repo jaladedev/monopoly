@@ -47,8 +47,15 @@ function tileTitle(sq: Square): string {
   return sq.name;
 }
 
-export function Board({ state, colors, active, patterns = false, children }: { state: GameState; colors: string[]; active: number; patterns?: boolean; children?: React.ReactNode }) {
-  const summary = state.players.filter((p) => !p.bankrupt).map((p) => `${p.name} is on ${BOARD[p.pos]!.name}`).join('. ');
+export function Board({ state, colors, active, patterns = false, detailed = false, children }: { state: GameState; colors: string[]; active: number; patterns?: boolean; detailed?: boolean; children?: React.ReactNode }) {
+  const summary = state.players.filter((p) => !p.bankrupt).map((p) => {
+    const base = `${p.name} is on ${BOARD[p.pos]!.name}`;
+    if (!detailed) return base;
+    // With Screen reader hints on, also say who owns what and how much cash each player has.
+    const owned = Object.entries(state.holdings).filter(([, h]) => h.owner === state.players.indexOf(p))
+      .map(([i, h]) => `${BOARD[Number(i)]!.name}${h.mortgaged ? ' mortgaged' : h.houses ? `, ${h.houses === 5 ? 'hotel' : `${h.houses} ${h.houses === 1 ? 'house' : 'houses'}`}` : ''}`);
+    return `${base}, ${naira(p.cash)} cash, ${owned.length ? `owns ${owned.join('; ')}` : 'owns nothing'}`;
+  }).join('. ');
 
   return (
     <div className="board-wrap">

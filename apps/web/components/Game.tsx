@@ -26,6 +26,7 @@ import { buzz, motionAllowed } from '@/lib/settings';
 import { useSettings } from '@/lib/use-settings';
 import { useIsTablet } from '@/lib/use-tablet';
 import { cueFor, playCue } from '@/lib/sound';
+import { announceNew } from '@/lib/announce';
 
 const BOT_DELAY = 850;
 const SETTLE = 800; // let the dice land before a full screen covers the board
@@ -57,6 +58,7 @@ export default function Game() {
     ref.current = next; setSession(next); saveSession(next);
     const cue = prev ? cueFor(prev.state, next.state) : null;
     if (cue) playCue(cue);
+    announceNew(prev ? prev.state : null, next.state);
     // Cards, tax, GO, jail and the jackpot get a card of their own when a human is the one it happened to.
     const ev = prev ? detectEvent(prev.state, next.state) : null;
     if (ev && !next.seats[ev.seat]?.bot) setEvent(ev);
@@ -230,7 +232,7 @@ export default function Game() {
         </div>
       </div>
 
-      <Board state={state} colors={colors} active={seat} patterns={prefs.colourBlind}>
+      <Board state={state} colors={colors} active={seat} patterns={prefs.colourBlind} detailed={prefs.readerHints}>
         <Dice values={state.dice} rollKey={rolls} />
       </Board>
 

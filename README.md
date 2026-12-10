@@ -37,6 +37,7 @@ Card text lives in `packages/engine/src/cards.ts`; add or change cards there, no
 - `lib/bot-step.ts`: one bot move with the same safety fallback as `playBots`.
 - `components/Game.tsx`: the Board screen. Runs bots one move every 850 ms, hands the phone between humans, saves after every move.
 - `components/Board.tsx`, `Dice.tsx`, `Controls.tsx`: the board, dice and the turn buttons.
+- `lib/announce.ts`: with Screen reader hints on, reads each new log line through the live region in `layout.tsx`.
 - `lib/sound.ts`: `cueFor(prev, next)` picks a sound from the new log lines; `playCue` synthesises it with Web Audio when Sound is on.
 - `lib/use-tablet.ts`: `useIsTablet()`, true from 900px wide. Board, My properties (split list and deed) and Trade switch to the tablet layouts; CSS lives at the end of `globals.css`.
 - `components/screens/`: one full screen per decision (buy, auction, jail, tax, go-slow, raise cash, trade review), plus My properties, title deed, build and game over.
