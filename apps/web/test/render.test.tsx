@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createGame, reduce } from '@lagos/engine';
 import { Board } from '@/components/Board';
 import { Controls } from '@/components/Controls';
-import { Manage } from '@/components/Manage';
+import { BuyScreen, TradeReviewScreen } from '@/components/screens/Decisions';
+import { PortfolioScreen } from '@/components/screens/Property';
 import { TradeBuilder } from '@/components/TradeBuilder';
 
 const COLORS = ['#0B6B3A', '#D4468B'];
@@ -20,7 +21,7 @@ describe('screens render from real engine state', () => {
 
   it('offers Roll dice at the start of a turn', () => {
     const s = createGame(['Tunde', 'Amaka'], 3);
-    expect(renderToStaticMarkup(<Controls state={s} seat={0} send={noop} managing={false} toggleManage={noop} onTrade={noop} />)).toContain('Roll dice');
+    expect(renderToStaticMarkup(<Controls state={s} seat={0} send={noop} onManage={noop} onTrade={noop} />)).toContain('Roll dice');
   });
 
   it('offers Buy and Auction after landing on an unowned square', () => {
@@ -31,17 +32,18 @@ describe('screens render from real engine state', () => {
       else if (s.phase === 'debt' || s.phase === 'auction' || s.phase === 'trade') break;
     }
     expect(s.phase).toBe('buy');
-    const html = renderToStaticMarkup(<Controls state={s} seat={s.turn} send={noop} managing={false} toggleManage={noop} onTrade={noop} />);
-    expect(html).toContain('Buy ₦');
-    expect(html).toContain('Auction');
+    const html = renderToStaticMarkup(<BuyScreen state={s} seat={s.turn} send={noop} />);
+    expect(html).toContain('Buy');
+    expect(html).toMatch(/auction/i);
   });
 
-  it('lists owned squares in Manage', () => {
+  it('lists owned squares in My properties', () => {
     let s = createGame(['Tunde', 'Amaka'], 3);
     for (let n = 0; n < 40 && s.phase !== 'buy'; n++) { s = reduce(s, { type: 'ROLL' }); if (s.phase === 'end') s = reduce(s, { type: 'END_TURN' }); }
     const seat = s.turn; s = reduce(s, { type: 'BUY' });
-    const html = renderToStaticMarkup(<Manage state={s} seat={seat} send={noop} onClose={noop} />);
-    expect(html).toContain('Mortgage');
+    const html = renderToStaticMarkup(<PortfolioScreen state={s} seat={seat} send={noop} toast={null} onDeed={noop} onBuild={noop} onTrade={noop} onBack={noop} />);
+    expect(html).toContain('Net worth');
+    expect(html).toContain('title deed');
   });
 
   it('renders the trade builder with both sides', () => {
@@ -56,8 +58,8 @@ describe('screens render from real engine state', () => {
     let s = createGame(['Tunde', 'Amaka'], 3);
     s.holdings[1] = { owner: 0, houses: 0, mortgaged: false };
     s = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: { cash: 0, squares: [1], jailCards: 0 }, get: { cash: 100, squares: [], jailCards: 0 } });
-    const html = renderToStaticMarkup(<Controls state={s} seat={1} send={noop} managing={false} toggleManage={noop} onTrade={noop} />);
-    expect(html).toContain('Tunde offers a trade');
+    const html = renderToStaticMarkup(<TradeReviewScreen state={s} bots={[false, false]} send={noop} onEdit={noop} />);
+    expect(html).toContain('Trade with Tunde');
     expect(html).toContain('Mushin');
     expect(html).toContain('Accept');
     expect(html).toContain('Reject');

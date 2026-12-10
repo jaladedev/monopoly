@@ -21,11 +21,14 @@ export interface Player {
   jailTurns: number;
   bankrupt: boolean;
   jailCards: DeckName[]; // Get out of jail free cards held, by the deck they came from
+  skipNext?: boolean;      // stuck in a go-slow: the next move is missed
+  rentCollected?: number;  // running total, for the standings
+  bankruptRound?: number;
 }
 
 export interface Holding { owner: number; houses: number; mortgaged: boolean }
 
-export type Phase = 'roll' | 'buy' | 'auction' | 'debt' | 'trade' | 'end' | 'over';
+export type Phase = 'roll' | 'buy' | 'tax' | 'goslow' | 'auction' | 'debt' | 'trade' | 'end' | 'over';
 
 /** One side of a trade. */
 export interface TradeSide { cash: number; squares: number[]; jailCards: number }
@@ -33,6 +36,9 @@ export interface Trade { from: number; to: number; give: TradeSide; get: TradeSi
 
 export interface Auction { square: number; high: number; highBidder: number | null; passed: number[]; toAct: number }
 export interface Debt { to: number | null; amount: number; resume: 'roll' | 'end' }
+
+/** What was lost in the most recent bankruptcy, for the Bankruptcy screen. */
+export interface Bankruptcy { seat: number; to: number | null; owed: number; cash: number; properties: number }
 
 export interface GameState {
   players: Player[];
@@ -54,12 +60,17 @@ export interface GameState {
   jackpot: number;
   decks: Record<DeckName, { draw: string[]; discard: string[] }>;
   lastCard: string | null;               // id of the card drawn most recently, for the UI
+  lastBankruptcy?: Bankruptcy;
+  biggestBuy?: { square: number; price: number };
 }
 
 export type Action =
   | { type: 'ROLL' }
   | { type: 'BUY' }
   | { type: 'DECLINE' }
+  | { type: 'PAY_TAX'; choice: 'percent' | 'flat' }
+  | { type: 'PAY_OKADA' }
+  | { type: 'WAIT_IT_OUT' }
   | { type: 'PAY_JAIL' }
   | { type: 'USE_JAIL_CARD' }
   | { type: 'END_TURN' }

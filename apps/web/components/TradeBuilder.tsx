@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import { BOARD } from '@lagos/engine';
 import type { Action, GameState } from '@lagos/engine';
+import { Alert } from './screens/ui';
 import { GROUP_COLOR, naira } from '@/lib/geo';
+import type { Trade } from '@lagos/engine';
 import { hasHouses, ownedBy, tradePartners } from '@/lib/trade';
 
-interface Props { state: GameState; seat: number; colors: string[]; send: (a: Action) => void; onClose: () => void }
+interface Props { state: GameState; seat: number; colors: string[]; send: (a: Action) => void; onClose: () => void; draft?: Trade | null; toast?: string | null }
 
 function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJail }: {
   title: string; state: GameState; who: number; picked: number[]; toggle: (sq: number) => void;
@@ -42,20 +44,20 @@ function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJai
   );
 }
 
-export function TradeBuilder({ state, seat, colors, send, onClose }: Props) {
+export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast = null }: Props) {
   const partners = tradePartners(state, seat);
-  const [to, setTo] = useState(partners[0]!);
-  const [giveCash, setGiveCash] = useState(0); const [getCash, setGetCash] = useState(0);
-  const [giveSq, setGiveSq] = useState<number[]>([]); const [getSq, setGetSq] = useState<number[]>([]);
-  const [giveJail, setGiveJail] = useState(0); const [getJail, setGetJail] = useState(0);
+  const [to, setTo] = useState(draft?.to ?? partners[0]!);
+  const [giveCash, setGiveCash] = useState(draft?.give.cash ?? 0); const [getCash, setGetCash] = useState(draft?.get.cash ?? 0);
+  const [giveSq, setGiveSq] = useState<number[]>(draft?.give.squares ?? []); const [getSq, setGetSq] = useState<number[]>(draft?.get.squares ?? []);
+  const [giveJail, setGiveJail] = useState(draft?.give.jailCards ?? 0); const [getJail, setGetJail] = useState(draft?.get.jailCards ?? 0);
   const flip = (list: number[], sq: number) => (list.includes(sq) ? list.filter((x) => x !== sq) : [...list, sq]);
 
   const pickPartner = (i: number) => { setTo(i); setGetSq([]); setGetCash(0); setGetJail(0); };
   const empty = !giveCash && !getCash && !giveSq.length && !getSq.length && !giveJail && !getJail;
 
   return (
-    <section className="sheet" aria-label="Propose a trade">
-      <h2>Trade with {state.players[to]!.name}</h2>
+    <main className="screen light" aria-label="Propose a trade">
+      <h1>Trade with {state.players[to]!.name}</h1>
       <div className="btns" role="group" aria-label="Trade partner" style={{ flexWrap: 'wrap' }}>
         {partners.map((i) => (
           <button key={i} className="chip" style={{ minWidth: 84 }} aria-pressed={to === i} onClick={() => pickPartner(i)}>
@@ -66,7 +68,8 @@ export function TradeBuilder({ state, seat, colors, send, onClose }: Props) {
       </div>
       <Picker title="You give" state={state} who={seat} picked={giveSq} toggle={(sq) => setGiveSq(flip(giveSq, sq))} cash={giveCash} setCash={setGiveCash} jail={giveJail} setJail={setGiveJail} />
       <Picker title="You get" state={state} who={to} picked={getSq} toggle={(sq) => setGetSq(flip(getSq, sq))} cash={getCash} setCash={setGetCash} jail={getJail} setJail={setGetJail} />
-      <div className="btns">
+      <Alert text={toast} />
+      <div className="btns spacer">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
         <button className="btn orange" disabled={empty} onClick={() => send({
           type: 'PROPOSE_TRADE', to,
@@ -74,6 +77,6 @@ export function TradeBuilder({ state, seat, colors, send, onClose }: Props) {
           get: { cash: getCash, squares: getSq, jailCards: getJail },
         })}>Send offer</button>
       </div>
-    </section>
+    </main>
   );
 }

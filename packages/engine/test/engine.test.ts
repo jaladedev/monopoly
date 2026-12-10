@@ -186,12 +186,11 @@ describe('debt', () => {
   it('goes bankrupt at once when even full liquidation cannot cover the bill', () => {
     const s = base(); s.players[0]!.cash = 0; s.players[0]!.pos = 2;
     s.holdings[4] = { owner: 1, houses: 0, mortgaged: false };
-    // pay() path: tax square 4 costs 200 and player 0 owns nothing
-    s.players[0]!.pos = 0;
+    // pay() path: Luxury tax (square 38) costs 100 and player 0 owns nothing
     for (let seed = 1; seed < 3000; seed++) {
-      const t = clone(s); t.rng = seed; t.players[0]!.pos = 0;
+      const t = clone(s); t.rng = seed; t.players[0]!.pos = 28;
       const r = reduce(t, { type: 'ROLL' });
-      if (BOARD[r.players[0]!.pos]!.kind === 'tax') { expect(r.players[0]!.bankrupt).toBe(true); return; }
+      if (r.players[0]!.pos === 38) { expect(r.players[0]!.bankrupt).toBe(true); return; }
     }
     throw new Error('no seed landed on tax');
   });
@@ -302,13 +301,13 @@ describe('Free Parking jackpot', () => {
   };
 
   it('is off by default: taxes vanish and parking pays nothing', () => {
-    const { after } = landOn(createGame(['A', 'B'], 1), 4, 0);
+    const { after } = landOn(createGame(['A', 'B'], 1), 38, 30);
     expect(after.jackpot).toBe(0);
   });
 
   it('collects taxes, fines and card payments into the pot when the rule is on', () => {
     const s = createGame(['A', 'B'], 1, { jackpot: true });
-    expect(landOn(s, 4, 0).after.jackpot).toBe(200);
+    expect(landOn(s, 38, 30).after.jackpot).toBe(100);
     expect(applyCard(s, 'owambe:3').jackpot).toBe(50);
     s.players[0]!.inJail = true; s.players[0]!.pos = 10;
     expect(reduce(s, { type: 'PAY_JAIL' }).jackpot).toBe(50);
@@ -387,5 +386,68 @@ describe('trades', () => {
   it('cannot be proposed during an auction, debt or purchase decision', () => {
     const s = base(); s.phase = 'buy';
     expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 1 }), get: none })).toThrow();
+  });
+});
+
+describe('income tax choice', () => {
+  const onTax = (cash: number): GameState => { const s = base(); s.phase = 'tax'; s.players[0]!.pos = 4; s.players[0]!.cash = cash; return s; };
+
+  it('stops for a choice when a player lands on Income tax', () => {
+    const s = withPos(base(), 0);
+    const landed = applyCard(withPos(s, 7), 'goslow:1'); // back 3 from square 7
+    expect(landed.phase).toBe('tax');
+  });
+
+  it('charges 10% of cash or the flat fee, as chosen', () => {
+    expect(reduce(onTax(1240), { type: 'PAY_TAX', choice: 'percent' }).players[0]!.cash).toBe(1116);
+    expect(reduce(onTax(1240), { type: 'PAY_TAX', choice: 'flat' }).players[0]!.cash).toBe(1040);
+  });
+
+  it('goes into debt when the flat fee cannot be covered but could be raised', () => {
+    const s = onTax(50); s.holdings[39] = { owner: 0, houses: 0, mortgaged: false };
+    const r = reduce(s, { type: 'PAY_TAX', choice: 'flat' });
+    expect(r.phase).toBe('debt');
+    expect(r.debt!.amount).toBe(200);
+  });
+});
+
+describe('go-slow card', () => {
+  const stuck = (): GameState => applyCard(base(), 'goslow:10');
+
+  it('asks the player to pay or wait', () => { expect(stuck().phase).toBe('goslow'); });
+
+  it('lets them pay for an okada', () => {
+    const r = reduce(stuck(), { type: 'PAY_OKADA' });
+    expect(r.players[0]!.cash).toBe(1450);
+    expect(r.phase).toBe('end');
+    expect(r.players[0]!.skipNext).toBeFalsy();
+  });
+
+  it('refuses the okada when the player cannot afford it', () => {
+    const s = stuck(); s.players[0]!.cash = 20;
+    expect(() => reduce(s, { type: 'PAY_OKADA' })).toThrow('Not enough cash');
+  });
+
+  it('misses exactly one move when they wait', () => {
+    let s = reduce(stuck(), { type: 'WAIT_IT_OUT' });
+    s = reduce(s, { type: 'END_TURN' });
+    for (let i = 0; i < 2; i++) { s.phase = 'end'; s = reduce(s, { type: 'END_TURN' }); }
+    expect(s.turn).toBe(0);
+    const pos = s.players[0]!.pos;
+    s = reduce(s, { type: 'ROLL' });
+    expect(s.players[0]!.pos).toBe(pos);
+    expect(s.phase).toBe('end');
+    expect(s.players[0]!.skipNext).toBe(false);
+  });
+});
+
+describe('standings records', () => {
+  it('remembers the biggest buy and who went bankrupt when', () => {
+    const s = base(); s.phase = 'buy'; s.players[0]!.pos = 39;
+    expect(reduce(s, { type: 'BUY' }).biggestBuy).toEqual({ square: 39, price: 400 });
+    const d = base(); d.phase = 'debt'; d.debt = { to: 1, amount: 500, resume: 'end' }; d.players[0]!.cash = 60;
+    const r = reduce(d, { type: 'DECLARE_BANKRUPT' });
+    expect(r.lastBankruptcy).toEqual({ seat: 0, to: 1, owed: 500, cash: 60, properties: 0 });
+    expect(r.players[0]!.bankruptRound).toBe(1);
   });
 });

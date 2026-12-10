@@ -3,22 +3,30 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reduce, waitingFor } from '@lagos/engine';
-import type { Action } from '@lagos/engine';
+import type { Action, Trade } from '@lagos/engine';
 import { Board } from './Board';
 import { Controls } from './Controls';
 import { Dice } from './Dice';
 import { EventCard } from './EventCard';
-import { Manage } from './Manage';
+import { AuctionScreen, BuyScreen, GoSlowScreen, JailScreen, RaiseCashScreen, TaxScreen, TradeReviewScreen } from './screens/Decisions';
+import { GameOverScreen } from './screens/GameOver';
+import { BuildScreen, DeedScreen, PortfolioScreen } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
+import { Alert } from './screens/ui';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
 import { detectEvent } from '@/lib/events';
 import type { GameEvent } from '@/lib/events';
-import { describeSide } from '@/lib/trade';
 import { loadSession, saveSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
 
 const BOT_DELAY = 850;
+const SETTLE = 800; // let the dice land before a full screen covers the board
+
+/** A screen the player opened themselves, as opposed to one the game is waiting on. */
+type Panel = { kind: 'portfolio' } | { kind: 'deed'; square: number } | { kind: 'build'; group: string } | { kind: 'trade'; draft: Trade | null };
+
+const animates = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === false;
 
 export default function Game() {
   const [session, setSession] = useState<Session | null | undefined>(undefined); // undefined = still loading
@@ -26,8 +34,8 @@ export default function Game() {
   const [rolls, setRolls] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<number | null>(null);
-  const [managing, setManaging] = useState(false);
-  const [trading, setTrading] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [settling, setSettling] = useState(false);
   const [event, setEvent] = useState<GameEvent | null>(null);
   const lastHuman = useRef<number | null>(null);
 
@@ -45,7 +53,8 @@ export default function Game() {
     const cur = ref.current; if (!cur) return;
     try {
       commit({ ...cur, state: reduce(cur.state, a) });
-      if (a.type === 'ROLL') setRolls((r) => r + 1);
+      if (a.type === 'ROLL') { setRolls((r) => r + 1); setSettling(animates()); }
+      if (a.type === 'PROPOSE_TRADE') setPanel(null);
       setToast(null);
     } catch (e) {
       setToast(e instanceof Error ? e.message : 'That move is not allowed.');
@@ -76,7 +85,17 @@ export default function Game() {
     if (!session.seats[seat]?.bot && lastHuman.current !== seat) setHandoff(seat);
   }, [session, handoff, event]);
 
-  useEffect(() => { if (session && !['roll', 'end', 'debt'].includes(session.state.phase)) { setManaging(false); setTrading(false); } }, [session]);
+  useEffect(() => {
+    if (!settling) return;
+    const t = setTimeout(() => setSettling(false), SETTLE);
+    return () => clearTimeout(t);
+  }, [settling, rolls]);
+
+  // Panels belong to one player's own turn: close them when the turn passes or a decision takes over.
+  const turn = session?.state.turn;
+  const phase = session?.state.phase;
+  useEffect(() => { setPanel(null); setToast(null); }, [turn]);
+  useEffect(() => { if (phase && phase !== 'roll' && phase !== 'end') setPanel(null); }, [phase]);
 
   if (session === undefined) return <main className="screen dark" aria-busy="true" />;
   if (session === null) {
@@ -96,28 +115,9 @@ export default function Game() {
   const botActing = !!seats[seat]?.bot;
   const lines = state.log.slice(-3).reverse();
 
-  if (state.phase === 'over' && state.winner !== null) {
-    const ranked = state.players.map((p, i) => ({ p, i })).sort((a, b) => Number(a.p.bankrupt) - Number(b.p.bankrupt) || b.p.cash - a.p.cash);
-    return (
-      <main className="overlay" style={{ position: 'static', minHeight: '100dvh' }}>
-        <div className="inner">
-          <p>Game over · round {state.round}</p>
-          <h1>{state.players[state.winner]!.name} owns Lagos</h1>
-          <div className="card">
-            {ranked.map(({ p, i }, n) => (
-              <div className="row" key={p.id}>
-                <span className="dot" style={{ background: colors[i] }} aria-hidden="true" />
-                <span style={{ flex: 1 }}>{n + 1}. {p.name}</span>
-                <span>{p.bankrupt ? 'Bankrupt' : naira(p.cash)}</span>
-              </div>
-            ))}
-          </div>
-          <Link href="/setup" className="btn orange">Play again</Link>
-          <Link href="/" className="btn ghost">Back to home</Link>
-        </div>
-      </main>
-    );
-  }
+  const bots = seats.map((s) => !!s.bot);
+
+  if (state.phase === 'over' && state.winner !== null) return <GameOverScreen state={state} colors={colors} bots={bots} />;
 
   if (handoff !== null) {
     const who = state.players[handoff]!;
@@ -131,6 +131,51 @@ export default function Game() {
         </div>
       </main>
     );
+  }
+
+  // Full screens, once the dice have landed.
+  if (!settling) {
+    if (event) {
+      return <EventCard event={event} state={state} onClose={() => {
+        setEvent(null);
+        if (event.kind === 'bankrupt' && ref.current?.state.phase === 'end') send({ type: 'END_TURN' });
+      }} />;
+    }
+
+    const props = { state, seat, send };
+    const open = (p: Panel) => { setToast(null); setPanel(p); };
+
+    if (!botActing && panel && (state.phase === 'roll' || state.phase === 'end')) {
+      const back = () => open({ kind: 'portfolio' });
+      const onBuild = (group: string) => open({ kind: 'build', group });
+      switch (panel.kind) {
+        case 'portfolio':
+          return <PortfolioScreen {...props} toast={toast} onDeed={(square) => open({ kind: 'deed', square })} onBuild={onBuild} onTrade={() => open({ kind: 'trade', draft: null })} onBack={() => setPanel(null)} />;
+        case 'deed':
+          if (state.holdings[panel.square]) return <DeedScreen {...props} toast={toast} square={panel.square} onBuild={onBuild} onBack={back} />;
+          break;
+        case 'build':
+          return <BuildScreen {...props} toast={toast} group={panel.group} onBack={back} />;
+        case 'trade':
+          return <TradeBuilder {...props} colors={colors} draft={panel.draft} toast={toast} onClose={() => setPanel(null)} />;
+      }
+    }
+
+    // An auction stays on screen while bots bid, as long as a human is still in it.
+    if (state.phase === 'auction' && state.auction && state.players.some((p, i) => !bots[i] && !p.bankrupt && !state.auction!.passed.includes(i))) {
+      return <AuctionScreen state={state} colors={colors} bots={bots} send={send} />;
+    }
+    if (state.phase === 'trade' && state.trade && (!bots[state.trade.to] || !bots[state.trade.from])) {
+      const trade = state.trade;
+      return <TradeReviewScreen state={state} bots={bots} send={send} onEdit={() => { send({ type: 'CANCEL_TRADE' }); setPanel({ kind: 'trade', draft: trade }); }} />;
+    }
+    if (!botActing) {
+      if (state.phase === 'buy') return <BuyScreen {...props} />;
+      if (state.phase === 'tax') return <TaxScreen {...props} />;
+      if (state.phase === 'goslow') return <GoSlowScreen {...props} />;
+      if (state.phase === 'debt') return <RaiseCashScreen {...props} />;
+      if (state.phase === 'roll' && acting.inJail && !acting.skipNext) return <JailScreen {...props} onManage={() => open({ kind: 'portfolio' })} />;
+    }
   }
 
   return (
@@ -160,19 +205,11 @@ export default function Game() {
       <div className="msg" aria-live="polite">
         {lines.length === 0 ? <span className="new">{acting.name}, roll to begin.</span> : lines.map((l, i) => <span key={`${state.log.length}-${i}`} className={i === 0 ? 'new' : 'old'}>{l}</span>)}
       </div>
-      {toast && <div className="toast" role="alert">{toast}</div>}
+      <Alert text={toast} />
 
-      {botActing && state.phase === 'trade' && state.trade && !seats[state.trade.from]?.bot ? (
-        <>
-          <div className="msg"><span className="new">Offer sent to {acting.name}</span><span className="old">You give: {describeSide(state.trade.give)}. You get: {describeSide(state.trade.get)}.</span></div>
-          <button className="btn ghost" onClick={() => send({ type: 'CANCEL_TRADE' })}>Cancel offer</button>
-        </>
-      ) : botActing
+      {settling ? null : botActing
         ? <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>
-        : <Controls state={state} seat={seat} send={send} managing={managing} toggleManage={() => { setTrading(false); setManaging((m) => !m); }} onTrade={() => { setManaging(false); setTrading(true); }} />}
-      {!botActing && managing && <Manage state={state} seat={seat} send={send} onClose={() => setManaging(false)} />}
-      {!botActing && trading && ['roll', 'end'].includes(state.phase) && <TradeBuilder state={state} seat={seat} colors={colors} send={send} onClose={() => setTrading(false)} />}
-      {event && <EventCard event={event} state={state} onClose={() => setEvent(null)} />}
+        : <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />}
     </main>
   );
 }

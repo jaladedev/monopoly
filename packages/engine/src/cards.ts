@@ -8,7 +8,8 @@ export type Effect =
   | { k: 'back'; n: number }                    // backwards, no GO
   | { k: 'jail' }
   | { k: 'keep' }                               // Get out of jail free, kept until used
-  | { k: 'repairs'; house: number; hotel: number };
+  | { k: 'repairs'; house: number; hotel: number }
+  | { k: 'stuck'; fee: number };                // pay the fee or miss the next move
 
 export interface Card { id: string; deck: DeckName; title: string; text: string; effect: Effect }
 
@@ -25,6 +26,7 @@ export const CARDS: Card[] = [
   G(7, 'Alausa checkpoint', 'Go straight to jail. Do not pass GO.', { k: 'jail' }),
   G(8, 'Get out of jail free', 'Keep this card until you need it, or trade it.', { k: 'keep' }),
   G(9, 'Back to the start', 'Advance to GO and collect \u20a6200.', { k: 'moveTo', sq: 0 }),
+  G(10, 'Go-slow on Third Mainland', 'Stuck in traffic. Skip your next move, or pay \u20a650 to take a bike.', { k: 'stuck', fee: 50 }),
   O(1, 'Owambe invite', 'Every player gives you \u20a650 for the party.', { k: 'collectEach', n: 50 }),
   O(2, 'Bank error', 'Bank error in your favour. Collect \u20a6100.', { k: 'collect', n: 100 }),
   O(3, 'School fees', 'Pay \u20a650 in school fees.', { k: 'pay', n: 50 }),

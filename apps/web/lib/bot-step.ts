@@ -6,6 +6,8 @@ function fallback(s: GameState): Action {
   switch (s.phase) {
     case 'roll': return { type: 'ROLL' };
     case 'buy': return { type: 'DECLINE' };
+    case 'tax': return { type: 'PAY_TAX', choice: 'percent' };
+    case 'goslow': return { type: 'WAIT_IT_OUT' };
     case 'auction': return { type: 'PASS_BID' };
     case 'debt': return { type: 'DECLARE_BANKRUPT' };
     case 'trade': return { type: 'REJECT_TRADE' };

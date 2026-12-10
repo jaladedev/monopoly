@@ -1,5 +1,5 @@
-import { BOARD, HOUSE_COST, MAX_HOUSES, groupMembers, unmortgageCost } from './board';
-import { actingPlayer, reduce } from './engine';
+import { BOARD, HOUSE_COST, INCOME_TAX_INDEX, MAX_HOUSES, incomeTaxShare, groupMembers, unmortgageCost } from './board';
+import { actingPlayer, reduce, stuckFee } from './engine';
 import type { Action, GameState, Trade, TradeSide } from './types';
 
 /** The three levels offered on the Bot difficulty screen. */
@@ -162,6 +162,8 @@ export function botAction(s: GameState, seat: number, level: BotLevel): Action |
       const reserve = completesSet(s, seat, sq) ? 0 : st.buyReserve;
       return me.cash - price(sq) >= reserve ? { type: 'BUY' } : { type: 'DECLINE' };
     }
+    case 'tax': return { type: 'PAY_TAX', choice: incomeTaxShare(me.cash) <= BOARD[INCOME_TAX_INDEX]!.amount! ? 'percent' : 'flat' };
+    case 'goslow': return me.cash - stuckFee(s) >= st.buyReserve ? { type: 'PAY_OKADA' } : { type: 'WAIT_IT_OUT' };
     case 'roll':
       if (me.inJail) {
         if (me.jailCards.length) return { type: 'USE_JAIL_CARD' };
@@ -183,6 +185,8 @@ function fallback(s: GameState): Action {
   switch (s.phase) {
     case 'roll': return { type: 'ROLL' };
     case 'buy': return { type: 'DECLINE' };
+    case 'tax': return { type: 'PAY_TAX', choice: 'percent' };
+    case 'goslow': return { type: 'WAIT_IT_OUT' };
     case 'auction': return { type: 'PASS_BID' };
     case 'debt': return { type: 'DECLARE_BANKRUPT' };
     case 'trade': return { type: 'REJECT_TRADE' };

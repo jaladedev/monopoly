@@ -22,6 +22,10 @@ export const BOARD: Square[] = [
 ];
 
 export const GO_SALARY = 200;
+/** Income tax is the payer's choice: this share of their cash, or the flat amount on the square. */
+export const INCOME_TAX_INDEX = 4;
+export const INCOME_TAX_PERCENT = 10;
+export const incomeTaxShare = (cash: number): number => Math.floor((cash * INCOME_TAX_PERCENT) / 100);
 export const JAIL_FEE = 50;
 export const JAIL_INDEX = 10;
 export const GOTOJAIL_INDEX = 30;

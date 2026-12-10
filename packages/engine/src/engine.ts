@@ -1,4 +1,4 @@
-import { BOARD, GO_SALARY, GOTOJAIL_INDEX, HOUSE_COST, JAIL_FEE, JAIL_INDEX, MAX_HOUSES, groupMembers, mortgageValue, unmortgageCost } from './board';
+import { BOARD, GO_SALARY, GOTOJAIL_INDEX, HOUSE_COST, JAIL_FEE, JAIL_INDEX, MAX_HOUSES, INCOME_TAX_INDEX, incomeTaxShare, groupMembers, mortgageValue, unmortgageCost } from './board';
 import { CARD_BY_ID, deckIds } from './cards';
 import type { Card, DeckName } from './cards';
 import { nextRandom, rollDie } from './rng';
@@ -64,6 +64,12 @@ const hasFullSet = (s: GameState, owner: number, group: string): boolean =>
 // Replace with the real table from the deed screen.
 const HOUSE_RENT_MULT = [5, 15, 45, 80, 125];
 
+/** Rent on a street by house level: [unbuilt, 1, 2, 3, 4 houses, hotel]. */
+export function rentTable(square: number): number[] {
+  const base = Math.round((BOARD[square]!.price ?? 0) * 0.08);
+  return [base, ...HOUSE_RENT_MULT.map((m) => base * m)];
+}
+
 export function rentFor(s: GameState, square: number, diceTotal: number): number {
   const sq = BOARD[square]!;
   const h = s.holdings[square];
@@ -76,8 +82,9 @@ export function rentFor(s: GameState, square: number, diceTotal: number): number
     const n = BOARD.filter((b) => b.kind === 'utility' && s.holdings[b.i]?.owner === h.owner && !s.holdings[b.i]!.mortgaged).length;
     return (n === 2 ? 10 : 4) * diceTotal;
   }
-  const base = Math.round((sq.price ?? 0) * 0.08);
-  if (h.houses > 0) return base * HOUSE_RENT_MULT[h.houses - 1]!;
+  const table = rentTable(square);
+  const base = table[0]!;
+  if (h.houses > 0) return table[h.houses]!;
   return sq.group && hasFullSet(s, h.owner, sq.group) ? base * 2 : base;
 }
 
@@ -89,8 +96,12 @@ function checkWinner(s: GameState): void {
 /** Money paid to the bank; with the jackpot rule on it feeds the Free Parking pot instead of vanishing. */
 function toBank(s: GameState, amount: number): void { if (s.rules.jackpot) s.jackpot += amount; }
 
-function bankrupt(s: GameState, from: number, to: number | null): void {
+function bankrupt(s: GameState, from: number, to: number | null, owed: number): void {
   const p = s.players[from]!;
+  // Standings count rent that actually changed hands, so take back what this player could not pay.
+  if (to !== null) { const o = s.players[to]!; o.rentCollected = Math.max(0, (o.rentCollected ?? 0) - Math.max(0, owed - p.cash)); }
+  s.lastBankruptcy = { seat: from, to, owed, cash: p.cash, properties: Object.values(s.holdings).filter((h) => h.owner === from).length };
+  p.bankruptRound = s.round;
   if (to !== null) s.players[to]!.cash += p.cash;
   p.cash = 0; p.bankrupt = true;
   for (const [k, h] of Object.entries(s.holdings)) {
@@ -127,12 +138,12 @@ function pay(s: GameState, from: number, to: number | null, amount: number, resu
     s.log.push(`${p.name} owes ₦${amount} and must raise cash`);
     return;
   }
-  bankrupt(s, from, to);
+  bankrupt(s, from, to, amount);
 }
 
 function goToJail(s: GameState): void {
   const p = cur(s);
-  p.pos = JAIL_INDEX; p.inJail = true; p.jailTurns = 0;
+  p.pos = JAIL_INDEX; p.inJail = true; p.jailTurns = 0; p.skipNext = false;
   s.lastRollDouble = false; s.doublesInRow = 0;
   s.log.push(`${p.name} goes to jail`);
 }
@@ -149,7 +160,9 @@ function land(s: GameState): void {
   s.phase = 'end';
   switch (sq.kind) {
     case 'gotojail': goToJail(s); break;
-    case 'tax': s.log.push(`${p.name} pays ₦${sq.amount} ${sq.name}`); pay(s, s.turn, null, sq.amount!, 'end'); break;
+    case 'tax':
+      if (sq.i === INCOME_TAX_INDEX) { s.phase = 'tax'; break; }
+      s.log.push(`${p.name} pays ₦${sq.amount} ${sq.name}`); pay(s, s.turn, null, sq.amount!, 'end'); break;
     case 'card': drawCard(s, sq.deck!); break;
     case 'park':
       if (s.rules.jackpot && s.jackpot > 0) { p.cash += s.jackpot; s.log.push(`${p.name} wins the ₦${s.jackpot} Free Parking jackpot`); s.jackpot = 0; }
@@ -159,7 +172,12 @@ function land(s: GameState): void {
       if (!h) { s.phase = 'buy'; break; }
       if (h.owner !== s.turn) {
         const rent = rentFor(s, sq.i, s.dice[0] + s.dice[1]);
-        if (rent > 0) { s.log.push(`${p.name} pays ₦${rent} rent to ${s.players[h.owner]!.name}`); pay(s, s.turn, h.owner, rent, 'end'); }
+        if (rent > 0) {
+          const owner = s.players[h.owner]!;
+          s.log.push(`${p.name} pays ₦${rent} rent to ${owner.name}`);
+          owner.rentCollected = (owner.rentCollected ?? 0) + rent;
+          pay(s, s.turn, h.owner, rent, 'end');
+        }
       }
       break;
     }
@@ -198,6 +216,7 @@ function applyEffect(s: GameState, card: Card): void {
     case 'back': p.pos = (p.pos - e.n + 40) % 40; land(s); break;
     case 'jail': goToJail(s); break;
     case 'keep': p.jailCards.push(card.deck); break;
+    case 'stuck': s.phase = 'goslow'; break;
     case 'repairs': {
       let total = 0;
       for (const h of Object.values(s.holdings)) if (h.owner === s.turn) total += h.houses === MAX_HOUSES ? e.hotel : h.houses * e.house;
@@ -219,8 +238,18 @@ export function applyCard(prev: GameState, cardId: string): GameState {
   return s;
 }
 
+/** The okada fare on the go-slow card the current player is stuck on. */
+export function stuckFee(s: GameState): number {
+  const e = s.lastCard ? CARD_BY_ID[s.lastCard]?.effect : undefined;
+  return e?.k === 'stuck' ? e.fee : 0;
+}
+
 function assertPhase(s: GameState, ...ok: Phase[]): void {
   if (!ok.includes(s.phase)) throw new Error(`Illegal action in phase ${s.phase}`);
+}
+
+function recordBuy(s: GameState, square: number, price: number): void {
+  if (!s.biggestBuy || price > s.biggestBuy.price) s.biggestBuy = { square, price };
 }
 
 /* ---------- auctions ---------- */
@@ -249,6 +278,7 @@ function advanceAuction(s: GameState, from: number): void {
     const w = s.players[a.highBidder]!;
     w.cash -= a.high;
     s.holdings[a.square] = { owner: a.highBidder, houses: 0, mortgaged: false };
+    recordBuy(s, a.square, a.high);
     s.log.push(`${w.name} won ${BOARD[a.square]!.name} for ₦${a.high}`);
     s.auction = null; s.phase = 'end';
   } else if (a.highBidder === null && next === null) {
@@ -300,6 +330,11 @@ export function reduce(prev: GameState, action: Action): GameState {
   switch (action.type) {
     case 'ROLL': {
       assertPhase(s, 'roll');
+      if (p.skipNext) {
+        p.skipNext = false; s.doublesInRow = 0; s.lastRollDouble = false; s.phase = 'end';
+        s.log.push(`${p.name} sits in the go-slow and misses a move`);
+        return s;
+      }
       const [d1, r1] = rollDie(s.rng); const [d2, r2] = rollDie(r1);
       s.rng = r2; s.dice = [d1, d2];
       const isDouble = d1 === d2;
@@ -323,6 +358,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       if (p.cash < sq.price!) throw new Error('Not enough cash');
       p.cash -= sq.price!;
       s.holdings[sq.i] = { owner: s.turn, houses: 0, mortgaged: false };
+      recordBuy(s, sq.i, sq.price!);
       s.log.push(`${p.name} bought ${sq.name} for ₦${sq.price}`);
       s.phase = 'end';
       return s;
@@ -331,6 +367,29 @@ export function reduce(prev: GameState, action: Action): GameState {
       assertPhase(s, 'buy');
       s.log.push(`${p.name} declined ${BOARD[p.pos]!.name}`);
       startAuction(s, p.pos);
+      return s;
+    }
+    case 'PAY_TAX': {
+      assertPhase(s, 'tax');
+      const sq = BOARD[INCOME_TAX_INDEX]!;
+      const amount = action.choice === 'percent' ? incomeTaxShare(p.cash) : sq.amount!;
+      s.phase = 'end';
+      s.log.push(`${p.name} paid ₦${amount} ${sq.name}`);
+      pay(s, s.turn, null, amount, 'end');
+      return s;
+    }
+    case 'PAY_OKADA': {
+      assertPhase(s, 'goslow');
+      const fee = stuckFee(s);
+      if (p.cash < fee) throw new Error('Not enough cash');
+      p.cash -= fee; toBank(s, fee); s.phase = 'end';
+      s.log.push(`${p.name} paid ₦${fee} for an okada and beat the go-slow`);
+      return s;
+    }
+    case 'WAIT_IT_OUT': {
+      assertPhase(s, 'goslow');
+      p.skipNext = true; s.lastRollDouble = false; s.doublesInRow = 0; s.phase = 'end';
+      s.log.push(`${p.name} will wait out the go-slow`);
       return s;
     }
     case 'BID': {
@@ -451,7 +510,7 @@ export function reduce(prev: GameState, action: Action): GameState {
     }
     case 'DECLARE_BANKRUPT': {
       assertPhase(s, 'debt');
-      bankrupt(s, s.turn, s.debt!.to);
+      bankrupt(s, s.turn, s.debt!.to, s.debt!.amount);
       if (s.phase !== 'over') s.phase = 'end';
       return s;
     }
