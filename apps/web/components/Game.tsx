@@ -7,10 +7,13 @@ import type { Action } from '@lagos/engine';
 import { Board } from './Board';
 import { Controls } from './Controls';
 import { Dice } from './Dice';
+import { EventCard } from './EventCard';
 import { Manage } from './Manage';
 import { TradeBuilder } from './TradeBuilder';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
+import { detectEvent } from '@/lib/events';
+import type { GameEvent } from '@/lib/events';
 import { describeSide } from '@/lib/trade';
 import { loadSession, saveSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
@@ -25,11 +28,18 @@ export default function Game() {
   const [handoff, setHandoff] = useState<number | null>(null);
   const [managing, setManaging] = useState(false);
   const [trading, setTrading] = useState(false);
+  const [event, setEvent] = useState<GameEvent | null>(null);
   const lastHuman = useRef<number | null>(null);
 
   useEffect(() => { const s = loadSession(); ref.current = s; setSession(s); }, []);
 
-  const commit = useCallback((next: Session) => { ref.current = next; setSession(next); saveSession(next); }, []);
+  const commit = useCallback((next: Session) => {
+    const prev = ref.current;
+    ref.current = next; setSession(next); saveSession(next);
+    // Cards, tax, GO, jail and the jackpot get a card of their own when a human is the one it happened to.
+    const ev = prev ? detectEvent(prev.state, next.state) : null;
+    if (ev && !next.seats[ev.seat]?.bot) setEvent(ev);
+  }, []);
 
   const send = useCallback((a: Action) => {
     const cur = ref.current; if (!cur) return;
@@ -44,7 +54,7 @@ export default function Game() {
 
   // Bots move one step at a time so the dice and tokens can animate.
   useEffect(() => {
-    if (!session || handoff !== null || session.state.phase === 'over') return;
+    if (!session || handoff !== null || event !== null || session.state.phase === 'over') return;
     const seat = waitingFor(session.state);
     const level = session.seats[seat]?.bot;
     if (!level) return;
@@ -56,15 +66,15 @@ export default function Game() {
       if (step.action.type === 'ROLL') setRolls((r) => r + 1);
     }, BOT_DELAY);
     return () => clearTimeout(t);
-  }, [session, handoff, commit]);
+  }, [session, handoff, event, commit]);
 
   // With two or more humans, hide the screen between turns so players don’t see each other’s moves.
   useEffect(() => {
     if (!session || session.state.phase === 'over' || handoff !== null) return;
-    if (session.seats.filter((s) => !s.bot).length < 2) return;
+    if (event !== null || session.seats.filter((s) => !s.bot).length < 2) return;
     const seat = waitingFor(session.state);
     if (!session.seats[seat]?.bot && lastHuman.current !== seat) setHandoff(seat);
-  }, [session, handoff]);
+  }, [session, handoff, event]);
 
   useEffect(() => { if (session && !['roll', 'end', 'debt'].includes(session.state.phase)) { setManaging(false); setTrading(false); } }, [session]);
 
@@ -162,6 +172,7 @@ export default function Game() {
         : <Controls state={state} seat={seat} send={send} managing={managing} toggleManage={() => { setTrading(false); setManaging((m) => !m); }} onTrade={() => { setManaging(false); setTrading(true); }} />}
       {!botActing && managing && <Manage state={state} seat={seat} send={send} onClose={() => setManaging(false)} />}
       {!botActing && trading && ['roll', 'end'].includes(state.phase) && <TradeBuilder state={state} seat={seat} colors={colors} send={send} onClose={() => setTrading(false)} />}
+      {event && <EventCard event={event} state={state} onClose={() => setEvent(null)} />}
     </main>
   );
 }

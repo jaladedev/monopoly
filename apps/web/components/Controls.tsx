@@ -21,6 +21,7 @@ export function Controls({ state, seat, send, managing, toggleManage, onTrade }:
     case 'roll':
       return (
         <>
+          {me.inJail && <div className="msg"><span className="new">Held at Alausa</span><span className="old">Turn {me.jailTurns + 1} of 3. Roll doubles to walk free, pay {naira(JAIL_FEE)}, or use a card.</span></div>}
           {me.inJail && (
             <div className="btns">
               <button className="btn ghost" disabled={me.cash < JAIL_FEE} onClick={() => send({ type: 'PAY_JAIL' })}>Pay {naira(JAIL_FEE)}</button>

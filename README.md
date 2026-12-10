@@ -40,4 +40,6 @@ Card text lives in `packages/engine/src/cards.ts`; add or change cards there, no
 
 Trades: a human picks a player, ticks squares, jail cards and cash on both sides, and sends the offer. Bots answer after a short pause, the proposer can cancel, and a human invitee gets Accept and Reject. `components/TradeBuilder.tsx`, `lib/trade.ts`.
 
-Not built yet: the Card/Jail/Tax screens (the log line shows what happened), the 60 second trade timer, settings.
+Event cards: when a human draws a card, pays tax, passes GO, goes to jail or wins the Free Parking jackpot, a card of its own appears (`lib/events.ts` reads the engine's new log lines, `components/EventCard.tsx` shows it). Bots' events stay in the message line. In jail the roll screen shows "Held at Alausa" with the turn count.
+
+Not built yet: the 60 second trade timer, settings. `detectEvent` depends on the wording of the engine's log lines, so change them together (tests in `test/events.test.ts` will catch a mismatch).

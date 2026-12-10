@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGame } from '@lagos/engine';
+import { createGame, reduce } from '@lagos/engine';
 import type { Session } from '@/lib/session';
 
 const push = vi.fn();
@@ -46,7 +46,7 @@ describe('pass and play flow', () => {
       return false;
     };
     for (let n = 0; n < 400 && read().state.round < 4 && read().state.phase !== 'over'; n++) {
-      const acted = click(/^Roll/) || click(/^Buy/) || click(/^End turn/) || click(/^Pass$/) || click(/^Pay ₦/) || click(/^Reject/) || click(/^Declare/);
+      const acted = click(/^(Okay|Continue|Collect)$/) || click(/^Roll/) || click(/^Buy/) || click(/^End turn/) || click(/^Pass$/) || click(/^Pay ₦/) || click(/^Reject/) || click(/^Declare/);
       if (!acted) act(() => { vi.advanceTimersByTime(900); });
       expect(screen.queryByRole('alert')).toBeNull();
     }
@@ -94,5 +94,31 @@ describe('pass and play flow', () => {
     fireEvent.click(screen.getByText('Send offer'));
     expect(screen.getByRole('alert').textContent).toMatch(/does not have that much cash/);
     expect(read().state.phase).toBe('roll');
+  });
+
+  it('shows a card for tax when a human lands on it, then carries on', () => {
+    let seed = 1;
+    for (; seed < 2000; seed++) { const s = reduce(createGame(['Tunde', 'Bisi'], seed), { type: 'ROLL' }); if (s.players[0]!.pos === 4) break; }
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'balanced' }], state: createGame(['Tunde', 'Bisi'], seed) }));
+    render(<Game />);
+    fireEvent.click(screen.getByText('Roll dice'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Income tax');
+    expect(dialog.textContent).toContain('−₦200');
+    fireEvent.click(screen.getByText('Okay'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('End turn')).toBeTruthy();
+  });
+
+  it('does not interrupt the human for a bot’s events', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'aggressive' }], state: createGame(['Tunde', 'Bisi'], 8) }));
+    render(<Game />);
+    const click = (re: RegExp) => { const b = screen.queryAllByRole('button').find((x) => re.test(x.textContent ?? '') && !(x as HTMLButtonElement).disabled); if (b) { fireEvent.click(b); return true; } return false; };
+    for (let n = 0; n < 600 && read().state.round < 6 && read().state.phase !== 'over'; n++) {
+      const dlg = screen.queryByRole('dialog');
+      if (dlg) { expect(dlg.textContent).toMatch(/Tunde/); click(/^(Okay|Continue|Collect)$/); continue; }
+      if (!(click(/^Roll/) || click(/^Buy/) || click(/^End turn/) || click(/^Pass$/) || click(/^Pay ₦/) || click(/^Reject/) || click(/^Declare/))) act(() => { vi.advanceTimersByTime(900); });
+    }
+    expect(read().state.round >= 6 || read().state.phase === 'over').toBe(true);
   });
 });
