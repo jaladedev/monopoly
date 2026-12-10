@@ -25,6 +25,7 @@ import type { Session } from '@/lib/session';
 import { buzz, motionAllowed } from '@/lib/settings';
 import { useSettings } from '@/lib/use-settings';
 import { useIsTablet } from '@/lib/use-tablet';
+import { cueFor, playCue } from '@/lib/sound';
 
 const BOT_DELAY = 850;
 const SETTLE = 800; // let the dice land before a full screen covers the board
@@ -54,6 +55,8 @@ export default function Game() {
   const commit = useCallback((next: Session) => {
     const prev = ref.current;
     ref.current = next; setSession(next); saveSession(next);
+    const cue = prev ? cueFor(prev.state, next.state) : null;
+    if (cue) playCue(cue);
     // Cards, tax, GO, jail and the jackpot get a card of their own when a human is the one it happened to.
     const ev = prev ? detectEvent(prev.state, next.state) : null;
     if (ev && !next.seats[ev.seat]?.bot) setEvent(ev);
