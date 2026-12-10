@@ -18,6 +18,7 @@ export function RulesPage() {
     ['Auction', rules?.auctionOnDecline === false ? 'If you pass, the square stays unsold.' : 'If you pass, every player bids. The highest bid wins.'],
     ['Rent', 'Land on someone’s property and you pay rent. Owning a full colour group doubles the rent on bare land.'],
     ['Building', rules?.buildEvenly === false ? 'Build on any street of a full set, up to four houses, then a hotel.' : 'Build houses evenly across a set, up to four, then a hotel.'],
+    ['Time per move', rules?.turnSeconds ? `${rules.turnSeconds} seconds. When time runs out the cautious choice is played: roll, don’t buy, pay the percentage tax, wait out the go-slow, end the turn.` : 'No limit.'],
     ['Mortgage', 'Raise cash by mortgaging land. Pay it back to collect rent again.'],
     ['Jail', `Pay ${naira(JAIL_FEE)}, roll a double or use a Get out of jail free card. Three doubles in a row sends you in.`],
     ['Income tax', `Pay ${naira(BOARD[INCOME_TAX_INDEX]!.amount ?? 0)} or ${INCOME_TAX_PERCENT}% of your cash, your choice.`],

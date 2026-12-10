@@ -19,7 +19,7 @@ export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 const cur = (s: GameState): Player => s.players[s.turn]!;
 
-export interface GameOptions { startCash?: number; jackpot?: boolean; auctionOnDecline?: boolean; buildEvenly?: boolean }
+export interface GameOptions { startCash?: number; jackpot?: boolean; auctionOnDecline?: boolean; buildEvenly?: boolean; turnSeconds?: number }
 
 export function createGame(names: string[], seed: number, opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2 to 6 players');
@@ -31,9 +31,25 @@ export function createGame(names: string[], seed: number, opts: GameOptions = {}
     players: names.map((name, n) => ({ id: `p${n}`, name, cash: opts.startCash ?? 1500, pos: 0, inJail: false, jailTurns: 0, bankrupt: false, jailCards: [] })),
     holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
     rng, round: 1, log: [], winner: null, auction: null, debt: null, trade: null, lastProposalRound: names.map(() => 0),
-    rules: { jackpot: opts.jackpot ?? false, auctionOnDecline: opts.auctionOnDecline ?? true, buildEvenly: opts.buildEvenly ?? true }, jackpot: 0,
+    rules: { jackpot: opts.jackpot ?? false, auctionOnDecline: opts.auctionOnDecline ?? true, buildEvenly: opts.buildEvenly ?? true, ...(opts.turnSeconds ? { turnSeconds: opts.turnSeconds } : {}) }, jackpot: 0,
     decks: { owambe: { draw: owambe, discard: [] }, goslow: { draw: goslow, discard: [] } }, lastCard: null,
   };
+}
+
+/**
+ * What to play for a player who ran out of time on their move: the cautious choice for each decision
+ * (roll, decline to buy, pay the percentage tax, wait out the go-slow, end the turn). Null for phases that
+ * have their own clocks (auction, trade) or where giving up would be too harsh (debt).
+ */
+export function timeoutAction(s: GameState): Action | null {
+  switch (s.phase) {
+    case 'roll': return { type: 'ROLL' };
+    case 'buy': return { type: 'DECLINE' };
+    case 'tax': return { type: 'PAY_TAX', choice: 'percent' };
+    case 'goslow': return { type: 'WAIT_IT_OUT' };
+    case 'end': return { type: 'END_TURN' };
+    default: return null;
+  }
 }
 
 /** Whose input the game is waiting for. The server must check the socket's seat against this. */

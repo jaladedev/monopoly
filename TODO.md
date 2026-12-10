@@ -20,7 +20,7 @@
 - [x] Screen reader hints: new log lines are read out and the board label lists owners, houses and cash
 - [ ] Data saver is saved but not used yet (nothing downloads in offline play; it matters once online rooms exist)
 - [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)
-- [ ] Turn timer is still not an option (the browser has only the trade and auction timers)
+- [x] Turn timer option: "Time per move" (Off, 30, 60 or 90 s) in Setup and the online lobby; when it runs out the cautious move is played (browser clock; the auction and trade clocks are separate)
 - [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
 - [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
 - [ ] Public room list on the Online screen (needs a registry Durable Object)

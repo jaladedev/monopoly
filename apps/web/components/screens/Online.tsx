@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { GameOptions, PublicLobby } from '@lagos/engine';
 import { naira } from '@/lib/geo';
+import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
 import { CODE_LENGTH, cleanCode, codeFromScan, isCode, joinLink, loadName, makeCode, saveName } from '@/lib/online';
 import type { RoomError } from '@/lib/online';
 import { QR } from '../QR';
@@ -143,6 +144,7 @@ export function LobbyScreen({ lobby, me, reconnecting, problem, onReady, onStart
   const [jackpot, setJackpot] = useState(false);
   const [auctionOnDecline, setAuction] = useState(true);
   const [buildEvenly, setEvenly] = useState(true);
+  const [turnSeconds, setTurnSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
   const link = typeof window === 'undefined' ? '' : joinLink(lobby.code);
   const waiting = lobby.members.find((m) => !m.ready);
@@ -196,6 +198,10 @@ export function LobbyScreen({ lobby, me, reconnecting, problem, onReady, onStart
             <span style={{ flex: 1, fontSize: 15 }}>Build evenly across a set</span>
             <button className="toggle" role="switch" aria-checked={buildEvenly} aria-label="Build evenly across a set" onClick={() => setEvenly(!buildEvenly)} />
           </div>
+          <b style={{ fontSize: 13, display: 'block', marginTop: 12 }}>Time per move</b>
+          <div className="btns" style={{ marginTop: 8 }}>
+            {TURN_CHOICES.map((c) => <button key={c} className="chip" aria-pressed={turnSeconds === c} onClick={() => setTurnSeconds(c)}>{turnLabel(c)}</button>)}
+          </div>
         </div>
       )}
 
@@ -203,7 +209,7 @@ export function LobbyScreen({ lobby, me, reconnecting, problem, onReady, onStart
       {isHost
         ? <>
             <p style={{ textAlign: 'center' }}>{lobby.members.length < 2 ? 'Waiting for another player to join.' : waiting ? `Waiting for ${waiting.name} to be ready.` : 'Everyone is ready.'}</p>
-            <button className="btn orange spacer" disabled={!canStart || reconnecting} onClick={() => onStart({ startCash: cash, jackpot, auctionOnDecline, buildEvenly })}>Start game</button>
+            <button className="btn orange spacer" disabled={!canStart || reconnecting} onClick={() => onStart({ startCash: cash, jackpot, auctionOnDecline, buildEvenly, turnSeconds })}>Start game</button>
           </>
         : <button className="btn orange spacer" aria-pressed={!!mine?.ready} disabled={reconnecting} onClick={() => onReady(!mine?.ready)}>{mine?.ready ? 'Not ready' : 'I’m ready'}</button>}
       <button className="link" onClick={onLeave}>Leave room</button>

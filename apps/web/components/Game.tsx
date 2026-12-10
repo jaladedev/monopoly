@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { reduce, waitingFor } from '@lagos/engine';
+import { reduce, timeoutAction, waitingFor } from '@lagos/engine';
 import type { Action, GameState, Trade } from '@lagos/engine';
 import { Board } from './Board';
 import { Controls } from './Controls';
@@ -19,6 +19,7 @@ import { OfflineNotice } from './screens/Online';
 import { ownedBy } from '@/lib/trade';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
+import { clockText, useCountdown } from '@/lib/countdown';
 import { detectEvent } from '@/lib/events';
 import type { GameEvent } from '@/lib/events';
 import { loadSession, saveSession } from '@/lib/session';
@@ -55,6 +56,15 @@ export interface RemoteGame {
   onResign?: () => void;
   /** Host: let a bot play this seat. */
   onBot?: (seat: number) => void;
+}
+
+/** Counts down the current player's move; when it runs out the cautious default is played for them. */
+function TurnClock({ state, seconds, send }: { state: GameState; seconds: number; send: (a: Action) => void }) {
+  const left = useCountdown(seconds, `${state.turn}:${state.phase}:${state.log.length}`, true, () => {
+    const a = timeoutAction(state);
+    if (a) send(a);
+  });
+  return <p className={left <= 10 ? 'turn-clock low' : 'turn-clock'} role="timer" style={{ textAlign: 'center', margin: '4px 0', fontWeight: left <= 10 ? 700 : 400 }}>Your move: {clockText(left)}</p>;
 }
 
 export default function Game({ remote }: { remote?: RemoteGame } = {}) {
@@ -289,7 +299,10 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
           ? (remote?.holdUntil?.[seat] != null
             ? <OfflineNotice name={acting.name} until={remote.holdUntil[seat]!} isHost={!!remote.isHost} onBot={() => remote.onBot?.(seat)} />
             : <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>)
-          : <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />}
+          : <>
+            {state.rules.turnSeconds && timeoutAction(state) ? <TurnClock state={state} seconds={state.rules.turnSeconds} send={(a) => { setPanel(null); send(a); }} /> : null}
+            <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />
+          </>}
       </div>
     </main>
   );

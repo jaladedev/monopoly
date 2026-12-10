@@ -55,7 +55,7 @@ describe('lobby screen', () => {
     fireEvent.click(screen.getByText('₦2,500'));
     fireEvent.click(screen.getByRole('switch', { name: 'Free Parking jackpot' }));
     fireEvent.click(screen.getByText('Start game'));
-    expect(onStart).toHaveBeenCalledWith({ startCash: 2500, jackpot: true, auctionOnDecline: true, buildEvenly: true });
+    expect(onStart).toHaveBeenCalledWith({ startCash: 2500, jackpot: true, auctionOnDecline: true, buildEvenly: true, turnSeconds: 0 });
   });
 
   it('gives a guest a ready toggle and no Start or options', () => {

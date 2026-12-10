@@ -6,7 +6,7 @@ import type { LobbyErrorCode, PublicLobby } from './lobby';
 export type ClientMsg =
   | { t: 'hello'; name: string; color?: string; token?: string; create?: boolean }
   | { t: 'ready'; ready: boolean }
-  | { t: 'start'; options?: Pick<GameOptions, 'startCash' | 'jackpot' | 'auctionOnDecline' | 'buildEvenly'> }
+  | { t: 'start'; options?: Pick<GameOptions, 'startCash' | 'jackpot' | 'auctionOnDecline' | 'buildEvenly' | 'turnSeconds'> }
   | { t: 'act'; action: Action }
   /** Leave the game for good, on or off your turn. Your streets go back to the bank. */
   | { t: 'resign' }

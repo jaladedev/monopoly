@@ -56,6 +56,21 @@ describe('pass and play flow', () => {
     expect(s.log.some((l) => l.startsWith('Bisi'))).toBe(true); // the bot really played
   });
 
+  it('shows the move clock and rolls for the player when it runs out', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'balanced' }], state: createGame(['Tunde', 'Bisi'], 11, { turnSeconds: 30 }) }));
+    render(<Game />);
+    expect(screen.getByRole('timer').textContent).toContain('0:30');
+    expect(read().state.log.some((l) => l.startsWith('Tunde rolled'))).toBe(false);
+    act(() => { vi.advanceTimersByTime(31_000); });
+    expect(read().state.log.some((l) => l.startsWith('Tunde rolled'))).toBe(true);
+  });
+
+  it('shows no clock when no time per move is set', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'balanced' }], state: createGame(['Tunde', 'Bisi'], 11) }));
+    render(<Game />);
+    expect(screen.queryByRole('timer')).toBeNull();
+  });
+
   const tradeSession = () => {
     const state = createGame(['Tunde', 'Bisi'], 21);
     state.holdings[1] = { owner: 0, houses: 0, mortgaged: false };

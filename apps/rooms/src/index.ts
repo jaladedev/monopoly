@@ -26,6 +26,7 @@ function cleanOptions(o: GameOptions | undefined): GameOptions {
     jackpot: o?.jackpot === true,
     auctionOnDecline: o?.auctionOnDecline !== false,
     buildEvenly: o?.buildEvenly !== false,
+    turnSeconds: [30, 60, 90, 120].includes(o?.turnSeconds as number) ? o!.turnSeconds : 0,
   };
 }
 

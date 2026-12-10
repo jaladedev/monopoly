@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign, timeoutAction } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -599,5 +599,32 @@ describe('resign', () => {
   it('is a no-op for a player who is already out', () => {
     const s = resign(base(), 2);
     expect(resign(s, 2)).toEqual(s);
+  });
+});
+
+describe('turn timer', () => {
+  it('is off unless a time per move is chosen', () => {
+    expect(createGame(['A', 'B'], 1).rules.turnSeconds).toBeUndefined();
+    expect(createGame(['A', 'B'], 1, { turnSeconds: 60 }).rules.turnSeconds).toBe(60);
+  });
+
+  it('plays the cautious default for each phase and nothing for auction, trade or debt', () => {
+    const s = base();
+    expect(timeoutAction(s)).toEqual({ type: 'ROLL' });
+    for (const [phase, type] of [['buy', 'DECLINE'], ['tax', 'PAY_TAX'], ['goslow', 'WAIT_IT_OUT'], ['end', 'END_TURN']] as const) {
+      const c = clone(s); c.phase = phase;
+      expect(timeoutAction(c)!.type).toBe(type);
+    }
+    for (const phase of ['auction', 'trade', 'debt'] as const) { const c = clone(s); c.phase = phase; expect(timeoutAction(c)).toBeNull(); }
+  });
+
+  it('leaves the game moving when a timeout is played all game long', () => {
+    let s = createGame(['A', 'B'], 3, { turnSeconds: 30 });
+    for (let i = 0; i < 400 && s.phase !== 'over'; i++) {
+      const a = timeoutAction(s) ?? { type: 'PASS_BID' as const }; // the auction has its own clock, which passes the bid
+      s = reduce(s, a);
+    }
+    expect(s.log.length).toBeGreaterThan(50);
+    expect(s.round).toBeGreaterThan(5);
   });
 });

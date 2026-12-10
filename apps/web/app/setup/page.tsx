@@ -1,5 +1,6 @@
 'use client';
 
+import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { createGame } from '@lagos/engine';
@@ -30,6 +31,7 @@ export default function Setup() {
   const [jackpot, setJackpot] = useState(false);
   const [auctionOnDecline, setAuction] = useState(true);
   const [buildEvenly, setEvenly] = useState(true);
+  const [turnSeconds, setTurnSeconds] = useState(0);
   const [picking, setPicking] = useState<number | null>(null); // seat whose bot level is being chosen
   const [level, setLevel] = useState<BotLevel>('balanced');
 
@@ -60,7 +62,7 @@ export default function Setup() {
       return { ...s, name: k > 1 ? `${base} ${k}` : base };
     });
     const seed = Math.floor(Math.random() * 2 ** 31);
-    const state = createGame(cleaned.map((s) => s.name), seed, { startCash: cash, jackpot, auctionOnDecline, buildEvenly });
+    const state = createGame(cleaned.map((s) => s.name), seed, { startCash: cash, jackpot, auctionOnDecline, buildEvenly, turnSeconds });
     saveSession({ seats: cleaned, state });
     router.push('/play');
   };
@@ -128,6 +130,10 @@ export default function Setup() {
         <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
           <span style={{ flex: 1, fontSize: 15 }}>Build evenly across a set</span>
           <button className="toggle" role="switch" aria-checked={buildEvenly} aria-label="Build evenly across a set" onClick={() => setEvenly(!buildEvenly)} />
+        </div>
+        <b style={{ fontSize: 13, display: 'block', marginTop: 12 }}>Time per move</b>
+        <div className="btns" style={{ marginTop: 8 }}>
+          {TURN_CHOICES.map((c) => <button key={c} className="chip" aria-pressed={turnSeconds === c} onClick={() => setTurnSeconds(c)}>{turnLabel(c)}</button>)}
         </div>
       </div>
 

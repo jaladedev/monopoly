@@ -57,7 +57,7 @@ export interface GameState {
   debt: Debt | null;
   trade: Trade | null;
   lastProposalRound: number[];           // round in which each player last proposed a trade (0 = never); lets bots and UIs rate-limit offers
-  rules: { jackpot: boolean; auctionOnDecline?: boolean; buildEvenly?: boolean }; // jackpot: taxes and fines go to the pot. The other two default to on (older saves lack them).
+  rules: { jackpot: boolean; auctionOnDecline?: boolean; buildEvenly?: boolean; turnSeconds?: number }; // jackpot: taxes and fines go to the pot. The next two default to on (older saves lack them). turnSeconds: seconds a player has per move, absent or 0 for no limit.
   jackpot: number;
   decks: Record<DeckName, { draw: string[]; discard: string[] }>;
   lastCard: string | null;               // id of the card drawn most recently, for the UI

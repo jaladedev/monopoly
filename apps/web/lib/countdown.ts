@@ -23,4 +23,7 @@ export function useCountdown(seconds: number, key: string, active: boolean, onEx
   return left;
 }
 
+export const TURN_CHOICES = [0, 30, 60, 90] as const;
+export const turnLabel = (s: number): string => (s ? `${s}s` : 'Off');
+
 export const clockText = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
