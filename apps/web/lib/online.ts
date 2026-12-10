@@ -44,11 +44,9 @@ export async function fetchPublicRooms(signal?: AbortSignal): Promise<PublicRoom
 
 export const joinLink = (code: string): string => `${window.location.origin}/join?code=${code}`;
 
-const NAME_KEY = 'lagos-tycoon:player-name';
 const tokenKey = (code: string) => `lagos-tycoon:room:${code}`;
 
-export function loadName(): string { try { return window.localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } }
-export function saveName(n: string): void { try { window.localStorage.setItem(NAME_KEY, n); } catch { /* ignore */ } }
+export { loadName, saveName } from './profile'; // the player name now lives with the profile
 const loadToken = (code: string): string | undefined => { try { return window.localStorage.getItem(tokenKey(code)) ?? undefined; } catch { return undefined; } };
 const saveToken = (code: string, t: string): void => { try { window.localStorage.setItem(tokenKey(code), t); } catch { /* ignore */ } };
 export const forgetRoom = (code: string): void => { try { window.localStorage.removeItem(tokenKey(code)); } catch { /* ignore */ } };

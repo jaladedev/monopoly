@@ -24,6 +24,7 @@ import { clockText, useCountdown } from '@/lib/countdown';
 import { detectEvent } from '@/lib/events';
 import type { GameEvent } from '@/lib/events';
 import { loadSession, saveSession } from '@/lib/session';
+import { recordGame } from '@/lib/profile';
 import type { Session, SeatConfig } from '@/lib/session';
 import { buzz, motionAllowed } from '@/lib/settings';
 import { useSettings } from '@/lib/use-settings';
@@ -63,6 +64,8 @@ export interface RemoteGame {
   onChat?: (q: number) => void;
   /** Host: let a bot play this seat. */
   onBot?: (seat: number) => void;
+  /** Names this game for the profile's record (the room code). */
+  gameId?: string;
 }
 
 /** Counts down the current player's move; when it runs out the cautious default is played for them. */
@@ -168,6 +171,18 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
   const phase = session?.state.phase;
   useEffect(() => { setPanel(null); setToast(null); }, [turn]);
   useEffect(() => { if (phase && phase !== 'roll' && phase !== 'end') setPanel(null); }, [phase]);
+
+  // A finished game goes on the profile once. On one phone the first human seat is the profile owner; online it is my seat.
+  const over = session?.state.phase === 'over' && session.state.winner !== null ? session : null;
+  const viewer = remote?.viewer;
+  useEffect(() => {
+    if (!over) return;
+    const me = viewer ?? over.seats.findIndex((x) => !x.bot);
+    if (me < 0) return;
+    const key = remote?.gameId ?? over.id ?? `local:${over.seats.map((x) => x.name).join(',')}:${over.state.round}:${over.state.log.length}`;
+    recordGame(key, over.state.winner === me);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over?.state.winner, viewer]);
 
   if (session === undefined) return <main className="screen dark" aria-busy="true" />;
   if (session === null && !remote) {

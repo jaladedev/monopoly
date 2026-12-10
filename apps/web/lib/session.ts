@@ -1,7 +1,7 @@
 import type { BotLevel, GameState } from '@lagos/engine';
 
 export interface SeatConfig { name: string; color: string; bot: BotLevel | null }
-export interface Session { seats: SeatConfig[]; state: GameState; savedAt?: number }
+export interface Session { seats: SeatConfig[]; state: GameState; savedAt?: number; /** Names this game for the profile's record, so it is counted once. */ id?: string }
 
 const KEY = 'lagos-tycoon:session:v1';
 

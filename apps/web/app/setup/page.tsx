@@ -2,10 +2,11 @@
 
 import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createGame } from '@lagos/engine';
 import type { BotLevel } from '@lagos/engine';
 import { TOKEN_COLORS, naira } from '@/lib/geo';
+import { loadName, loadProfile } from '@/lib/profile';
 import { saveSession } from '@/lib/session';
 import type { SeatConfig } from '@/lib/session';
 
@@ -35,6 +36,15 @@ export default function Setup() {
   const [picking, setPicking] = useState<number | null>(null); // seat whose bot level is being chosen
   const [level, setLevel] = useState<BotLevel>('balanced');
 
+  // Seat 1 is the profile owner: their name and token colour, when they have set them.
+  useEffect(() => {
+    const name = loadName().trim(); const color = loadProfile().color;
+    setSeats((all) => all.map((x, n) => {
+      if (n === 0) return { ...x, ...(name ? { name } : {}), color };
+      return x.color === color ? { ...x, color: all[0]!.color } : x; // hand the old colour on so nobody shares one
+    }));
+  }, []);
+
   const patch = (i: number, p: Partial<SeatConfig>) => setSeats((s) => s.map((x, n) => (n === i ? { ...x, ...p } : x)));
 
   const nextColor = (i: number) => {
@@ -63,7 +73,7 @@ export default function Setup() {
     });
     const seed = Math.floor(Math.random() * 2 ** 31);
     const state = createGame(cleaned.map((s) => s.name), seed, { startCash: cash, jackpot, auctionOnDecline, buildEvenly, turnSeconds });
-    saveSession({ seats: cleaned, state });
+    saveSession({ seats: cleaned, state, id: `local:${Date.now().toString(36)}${seed.toString(36)}` });
     router.push('/play');
   };
 

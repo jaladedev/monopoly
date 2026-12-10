@@ -106,6 +106,7 @@ export default function HomeScreen() {
       ))}
       <div className="btns spacer">
         <Link href="/tutorial" className="btn ghost" style={{ minHeight: 44 }}>How to play</Link>
+        <Link href="/profile" className="btn ghost" style={{ minHeight: 44 }}>Profile</Link>
         <Link href="/settings" className="btn ghost" style={{ minHeight: 44 }}>Settings</Link>
       </div>
     </main>

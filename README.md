@@ -50,6 +50,8 @@ Events: when a human draws a card, pays rent or Luxury tax, passes GO, goes to j
 
 Preferences (`lib/settings.ts`, `lib/use-settings.ts`): saved in `localStorage`, edited on Settings, Language and Accessibility with Save/Cancel. Larger text, Reduce motion and Vibration/Haptics change the app today, and Colour-blind-safe groups draws a pattern on each colour group of the board. Sound and Screen reader hints are used; Data saver is used by online play (below). The language choice is saved but not used yet.
 
+Profile (`lib/profile.ts`, `components/screens/Profile.tsx`): name, token colour and record in `localStorage`; the name keeps the key online play always used. `Game` calls `recordGame(key, won)` when a game ends (key: the saved session's `id`, or `room:CODE` online), and the profile remembers the last 30 keys so a re-render, reload or second screen never counts a game twice. On one phone the first human seat is the profile owner; online it is your seat. Setup seeds seat 1 with the profile name and colour, and online play asks for the profile colour.
+
 ## Online rooms
 
 Players meet in a room on the Cloudflare Worker (`apps/rooms`). Protocol types are in `packages/engine/src/protocol.ts`, lobby rules in `packages/engine/src/lobby.ts`.

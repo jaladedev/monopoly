@@ -28,7 +28,8 @@
 - [x] Reconnect: a bot takes the seat after 2 missed turns in a row (needs a time per move; the player can take the seat back; `npm run e2e:missed -w @lagos/rooms`)
 - [x] Reconnect: server clocks pause while the player they wait on is offline (the 5 minute seat hold applies instead) and restart in full on return (`npm run e2e:away -w @lagos/rooms`)
 - [x] In-game chat: "Table talk" with quick replies only (from the design), online games, last 30 kept for rejoiners (`npm run e2e:chat -w @lagos/rooms`)
-- [ ] Profile and sign in
+- [x] Profile (`/profile`, from Home): name, token colour, games, wins and win rate, saved on this phone; the name and colour start new games and online seats; a finished game is counted once (a resignation online counts as a game lost)
+- [ ] Sign in (Supabase auth with guest mode, to keep the profile across devices; needs a Supabase project, see `docs/deployment-plan.md`)
 - [x] Leave room mid-game: Resign and leave on the pause menu (engine `resign`, room message `resign`)
 
 ## Room server

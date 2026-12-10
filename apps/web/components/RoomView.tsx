@@ -1,5 +1,6 @@
 'use client';
 
+import { loadProfile, recordGame } from '@/lib/profile';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import Game from './Game';
@@ -18,7 +19,8 @@ function Connecting({ code }: { code: string }) {
 
 function Connected({ code, name, create, listed }: { code: string; name: string; create: boolean; listed: boolean }) {
   const router = useRouter();
-  const room = useRoom(code, name, { create, listed });
+  const [color] = useState(() => loadProfile().color); // my token colour; the room gives the next free one if it is taken
+  const room = useRoom(code, name, { create, listed, color });
   const { game, me, lobby } = room;
 
   // Keep these stable: Game re-syncs whenever they change.
@@ -32,7 +34,7 @@ function Connected({ code, name, create, listed }: { code: string; name: string;
 
   const viewer = game ? game.seats.findIndex((s) => s.id === me) : -1;
   if (game && seats && viewer >= 0) {
-    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem, holdUntil, isHost: game.seats[viewer]!.id === game.hostId, onBot: (seat) => room.letBot(game.seats[seat]!.id), onBack: room.takeBack, chat: room.chat, me: room.me, onChat: room.sendChat, onResign: () => { room.resign(); forgetRoom(code); router.push('/online'); } }} />;
+    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem, holdUntil, isHost: game.seats[viewer]!.id === game.hostId, onBot: (seat) => room.letBot(game.seats[seat]!.id), onBack: room.takeBack, chat: room.chat, me: room.me, onChat: room.sendChat, gameId: `room:${code}`, onResign: () => { recordGame(`room:${code}`, false); room.resign(); forgetRoom(code); router.push('/online'); } }} />;
   }
   if (lobby && me !== null) {
     return <LobbyScreen lobby={lobby} me={me} reconnecting={room.link === 'reconnecting'} problem={room.problem}
