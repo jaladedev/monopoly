@@ -1,18 +1,38 @@
 import { BOARD, GO_SALARY, GOTOJAIL_INDEX, HOUSE_COST, JAIL_FEE, JAIL_INDEX, MAX_HOUSES, groupMembers, mortgageValue, unmortgageCost } from './board';
-import { rollDie } from './rng';
+import { CARD_BY_ID, deckIds } from './cards';
+import type { Card, DeckName } from './cards';
+import { nextRandom, rollDie } from './rng';
 import type { Action, GameState, Phase, Player } from './types';
+
+function shuffle<T>(items: T[], rng: number): [T[], number] {
+  const a = items.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const [v, next] = nextRandom(rng); rng = next;
+    const j = Math.floor(v * (i + 1));
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return [a, rng];
+}
 
 /** State is plain JSON, so a JSON clone is safe and works in every runtime (no DOM or Node typings needed). */
 export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 const cur = (s: GameState): Player => s.players[s.turn]!;
 
-export function createGame(names: string[], seed: number, startCash = 1500): GameState {
+export interface GameOptions { startCash?: number; jackpot?: boolean }
+
+export function createGame(names: string[], seed: number, opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2 to 6 players');
+  let rng = seed | 0;
+  let owambe: string[]; let goslow: string[];
+  [owambe, rng] = shuffle(deckIds('owambe'), rng);
+  [goslow, rng] = shuffle(deckIds('goslow'), rng);
   return {
-    players: names.map((name, n) => ({ id: `p${n}`, name, cash: startCash, pos: 0, inJail: false, jailTurns: 0, bankrupt: false })),
+    players: names.map((name, n) => ({ id: `p${n}`, name, cash: opts.startCash ?? 1500, pos: 0, inJail: false, jailTurns: 0, bankrupt: false, jailCards: [] })),
     holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
-    rng: seed | 0, round: 1, log: [], winner: null, auction: null, debt: null,
+    rng, round: 1, log: [], winner: null, auction: null, debt: null,
+    rules: { jackpot: opts.jackpot ?? false }, jackpot: 0,
+    decks: { owambe: { draw: owambe, discard: [] }, goslow: { draw: goslow, discard: [] } }, lastCard: null,
   };
 }
 
@@ -53,6 +73,9 @@ function checkWinner(s: GameState): void {
   if (alive.length === 1) { s.winner = alive[0]!.i; s.phase = 'over'; s.log.push(`${alive[0]!.p.name} wins`); }
 }
 
+/** Money paid to the bank; with the jackpot rule on it feeds the Free Parking pot instead of vanishing. */
+function toBank(s: GameState, amount: number): void { if (s.rules.jackpot) s.jackpot += amount; }
+
 function bankrupt(s: GameState, from: number, to: number | null): void {
   const p = s.players[from]!;
   if (to !== null) s.players[to]!.cash += p.cash;
@@ -85,7 +108,7 @@ function liquidationValue(s: GameState, who: number): number {
  */
 function pay(s: GameState, from: number, to: number | null, amount: number, resume: 'roll' | 'end'): void {
   const p = s.players[from]!;
-  if (p.cash >= amount) { p.cash -= amount; if (to !== null) s.players[to]!.cash += amount; return; }
+  if (p.cash >= amount) { p.cash -= amount; if (to !== null) s.players[to]!.cash += amount; else toBank(s, amount); return; }
   if (p.cash + liquidationValue(s, from) >= amount) {
     s.debt = { to, amount, resume }; s.phase = 'debt';
     s.log.push(`${p.name} owes ₦${amount} and must raise cash`);
@@ -114,7 +137,10 @@ function land(s: GameState): void {
   switch (sq.kind) {
     case 'gotojail': goToJail(s); break;
     case 'tax': s.log.push(`${p.name} pays ₦${sq.amount} ${sq.name}`); pay(s, s.turn, null, sq.amount!, 'end'); break;
-    case 'card': s.log.push(`${p.name} draws a ${sq.name} card (not implemented yet)`); break; // TODO: card decks
+    case 'card': drawCard(s, sq.deck!); break;
+    case 'park':
+      if (s.rules.jackpot && s.jackpot > 0) { p.cash += s.jackpot; s.log.push(`${p.name} wins the ₦${s.jackpot} Free Parking jackpot`); s.jackpot = 0; }
+      break;
     case 'prop': case 'station': case 'utility': {
       const h = s.holdings[sq.i];
       if (!h) { s.phase = 'buy'; break; }
@@ -124,8 +150,60 @@ function land(s: GameState): void {
       }
       break;
     }
-    default: break; // go, jail (visiting), park
+    default: break; // go, jail (visiting)
   }
+}
+
+/* ---------- cards ---------- */
+
+function takeCard(s: GameState, deck: DeckName): Card {
+  const d = s.decks[deck];
+  if (d.draw.length === 0) { [d.draw, s.rng] = shuffle(d.discard, s.rng); d.discard = []; }
+  return CARD_BY_ID[d.draw.shift()!]!;
+}
+
+function drawCard(s: GameState, deck: DeckName): void {
+  applyEffect(s, takeCard(s, deck));
+}
+
+function applyEffect(s: GameState, card: Card): void {
+  const p = cur(s); const e = card.effect;
+  s.lastCard = card.id;
+  s.log.push(`${p.name} drew "${card.title}"`);
+  if (e.k !== 'keep') s.decks[card.deck].discard.push(card.id);
+  switch (e.k) {
+    case 'collect': p.cash += e.n; break;
+    case 'pay': pay(s, s.turn, null, e.n, 'end'); break;
+    case 'collectEach':
+      for (let i = 0; i < s.players.length; i++) {
+        if (i === s.turn || s.players[i]!.bankrupt) continue;
+        const take = Math.min(e.n, s.players[i]!.cash); // simplification: others pay what they can
+        s.players[i]!.cash -= take; p.cash += take;
+      }
+      break;
+    case 'moveTo': moveBy(s, (e.sq - p.pos + 40) % 40); land(s); break;
+    case 'back': p.pos = (p.pos - e.n + 40) % 40; land(s); break;
+    case 'jail': goToJail(s); break;
+    case 'keep': p.jailCards.push(card.deck); break;
+    case 'repairs': {
+      let total = 0;
+      for (const h of Object.values(s.holdings)) if (h.owner === s.turn) total += h.houses === MAX_HOUSES ? e.hotel : h.houses * e.house;
+      if (total > 0) pay(s, s.turn, null, total, 'end');
+      break;
+    }
+  }
+}
+
+/** Applies a specific card to the current player as if they had drawn it. For tests and tooling. */
+export function applyCard(prev: GameState, cardId: string): GameState {
+  const s = clone(prev);
+  s.phase = 'end';
+  const card = CARD_BY_ID[cardId];
+  if (!card) throw new Error(`Unknown card ${cardId}`);
+  const d = s.decks[card.deck];
+  d.draw = d.draw.filter((id) => id !== cardId); d.discard = d.discard.filter((id) => id !== cardId);
+  applyEffect(s, card);
+  return s;
 }
 
 function assertPhase(s: GameState, ...ok: Phase[]): void {
@@ -192,7 +270,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       s.log.push(`${p.name} rolled ${d1} + ${d2}`);
       if (p.inJail) {
         if (isDouble) { p.inJail = false; p.jailTurns = 0; }
-        else if (p.jailTurns + 1 >= 3 && p.cash >= JAIL_FEE) { p.cash -= JAIL_FEE; p.inJail = false; p.jailTurns = 0; }
+        else if (p.jailTurns + 1 >= 3 && p.cash >= JAIL_FEE) { p.cash -= JAIL_FEE; toBank(s, JAIL_FEE); p.inJail = false; p.jailTurns = 0; }
         else { p.jailTurns++; s.lastRollDouble = false; s.phase = 'end'; return s; } // simplification: can't force the fee if broke; mortgage then PAY_JAIL
         s.lastRollDouble = false; // leaving jail never grants another roll
         moveBy(s, d1 + d2); land(s); return s;
@@ -242,8 +320,18 @@ export function reduce(prev: GameState, action: Action): GameState {
       assertPhase(s, 'roll');
       if (!p.inJail) throw new Error('Not in jail');
       if (p.cash < JAIL_FEE) throw new Error('Not enough cash');
-      p.cash -= JAIL_FEE; p.inJail = false; p.jailTurns = 0;
+      p.cash -= JAIL_FEE; toBank(s, JAIL_FEE); p.inJail = false; p.jailTurns = 0;
       s.log.push(`${p.name} paid ₦${JAIL_FEE} to leave jail`);
+      return s;
+    }
+    case 'USE_JAIL_CARD': {
+      assertPhase(s, 'roll');
+      if (!p.inJail) throw new Error('Not in jail');
+      const deck = p.jailCards.pop();
+      if (!deck) throw new Error('No Get out of jail free card');
+      s.decks[deck].discard.push(`${deck}:${deck === 'owambe' ? 6 : 8}`);
+      p.inJail = false; p.jailTurns = 0;
+      s.log.push(`${p.name} used a Get out of jail free card`);
       return s;
     }
     case 'MORTGAGE': {
@@ -292,7 +380,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       assertPhase(s, 'debt');
       const d = s.debt!;
       if (p.cash < d.amount) throw new Error('Raise more cash first');
-      p.cash -= d.amount; if (d.to !== null) s.players[d.to]!.cash += d.amount;
+      p.cash -= d.amount; if (d.to !== null) s.players[d.to]!.cash += d.amount; else toBank(s, d.amount);
       s.debt = null; s.phase = d.resume;
       s.log.push(`${p.name} paid the ₦${d.amount} debt`);
       return s;

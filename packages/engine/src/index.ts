@@ -1,3 +1,5 @@
 export * from './types';
 export * from './board';
-export { createGame, reduce, rentFor, clone, actingPlayer } from './engine';
+export * from './cards';
+export { createGame, reduce, rentFor, clone, actingPlayer, applyCard } from './engine';
+export type { GameOptions } from './engine';

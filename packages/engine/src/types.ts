@@ -1,3 +1,5 @@
+import type { DeckName } from './cards';
+
 export type SquareKind = 'go' | 'prop' | 'station' | 'utility' | 'tax' | 'card' | 'jail' | 'park' | 'gotojail';
 
 export interface Square {
@@ -18,6 +20,7 @@ export interface Player {
   inJail: boolean;
   jailTurns: number;
   bankrupt: boolean;
+  jailCards: DeckName[]; // Get out of jail free cards held, by the deck they came from
 }
 
 export interface Holding { owner: number; houses: number; mortgaged: boolean }
@@ -41,6 +44,10 @@ export interface GameState {
   winner: number | null;
   auction: Auction | null;
   debt: Debt | null;
+  rules: { jackpot: boolean };           // Free Parking jackpot: taxes and fines go to the pot
+  jackpot: number;
+  decks: Record<DeckName, { draw: string[]; discard: string[] }>;
+  lastCard: string | null;               // id of the card drawn most recently, for the UI
 }
 
 export type Action =
@@ -48,6 +55,7 @@ export type Action =
   | { type: 'BUY' }
   | { type: 'DECLINE' }
   | { type: 'PAY_JAIL' }
+  | { type: 'USE_JAIL_CARD' }
   | { type: 'END_TURN' }
   | { type: 'MORTGAGE'; square: number }
   | { type: 'UNMORTGAGE'; square: number }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, actingPlayer, clone, createGame, reduce, rentFor } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, clone, createGame, reduce, rentFor } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -203,5 +203,121 @@ describe('debt', () => {
     expect(r.players[0]!.bankrupt).toBe(true);
     expect(r.holdings[1]!.owner).toBe(1);
     expect(r.phase).toBe('end');
+  });
+});
+
+describe('cards', () => {
+  it('has unique card ids and a shuffled deck per game, deterministic by seed', () => {
+    expect(new Set(CARDS.map((c) => c.id)).size).toBe(CARDS.length);
+    const a = createGame(['A', 'B'], 7), b = createGame(['A', 'B'], 7), c = createGame(['A', 'B'], 8);
+    expect(a.decks).toEqual(b.decks);
+    expect(a.decks.goslow.draw).not.toEqual(c.decks.goslow.draw);
+    expect(a.decks.owambe.draw).toHaveLength(8);
+  });
+
+  it('collect, pay and collect-from-each work', () => {
+    const s = base();
+    expect(applyCard(s, 'owambe:2').players[0]!.cash).toBe(1600);
+    expect(applyCard(s, 'owambe:3').players[0]!.cash).toBe(1450);
+    const e = applyCard(s, 'owambe:1');
+    expect(e.players[0]!.cash).toBe(1600);
+    expect(e.players[1]!.cash).toBe(1450);
+    expect(e.players[2]!.cash).toBe(1450);
+  });
+
+  it('others only pay what they can on Owambe invite', () => {
+    const s = base(); s.players[1]!.cash = 20;
+    const e = applyCard(s, 'owambe:1');
+    expect(e.players[1]!.cash).toBe(0);
+    expect(e.players[0]!.cash).toBe(1500 + 20 + 50);
+  });
+
+  it('Third Mainland jam sends you back 3 without GO money', () => {
+    const s = base(); s.players[0]!.pos = 9;
+    const r = applyCard(s, 'goslow:1');
+    expect(r.players[0]!.pos).toBe(6);
+  });
+
+  it('moves forward to a square and collects GO when passing it', () => {
+    const s = base(); s.players[0]!.pos = 20;
+    const r = applyCard(s, 'goslow:4'); // BRT, square 5, wraps past GO
+    expect(r.players[0]!.pos).toBe(5);
+    expect(r.players[0]!.cash).toBe(1700);
+  });
+
+  it('landing on an unowned square via a card opens the buy phase', () => {
+    const s = base(); s.players[0]!.pos = 2;
+    const r = applyCard(s, 'goslow:5'); // Yaba
+    expect(r.players[0]!.pos).toBe(13);
+    expect(r.phase).toBe('buy');
+  });
+
+  it('Alausa checkpoint jails the player', () => {
+    const r = applyCard(base(), 'goslow:7');
+    expect(r.players[0]!.inJail).toBe(true);
+    expect(r.players[0]!.pos).toBe(10);
+  });
+
+  it('keeps a Get out of jail free card and lets the player use it', () => {
+    let s = applyCard(base(), 'goslow:8');
+    expect(s.players[0]!.jailCards).toEqual(['goslow']);
+    expect(s.decks.goslow.discard).not.toContain('goslow:8');
+    s.players[0]!.inJail = true; s.players[0]!.pos = 10; s.phase = 'roll';
+    s = reduce(s, { type: 'USE_JAIL_CARD' });
+    expect(s.players[0]!.inJail).toBe(false);
+    expect(s.players[0]!.jailCards).toHaveLength(0);
+    expect(s.decks.goslow.discard).toContain('goslow:8');
+    expect(() => reduce(s, { type: 'USE_JAIL_CARD' })).toThrow();
+  });
+
+  it('Power cut charges per house and per hotel', () => {
+    const s = base(); give(s, 0, 1, 3);
+    s.holdings[1]!.houses = 2; s.holdings[3]!.houses = 5;
+    expect(applyCard(s, 'goslow:3').players[0]!.cash).toBe(1500 - 20 - 25);
+  });
+
+  it('reshuffles the discard pile when the deck runs out', () => {
+    const s = createGame(['A', 'B'], 3);
+    const ids = s.decks.owambe.draw;
+    s.decks.owambe = { draw: [], discard: ids };
+    s.players[0]!.pos = 0; s.phase = 'roll';
+    for (let seed = 1; seed < 3000; seed++) {
+      const t = clone(s); t.rng = seed;
+      t.players[0]!.pos = 0;
+      const r = reduce(t, { type: 'ROLL' });
+      if (r.players[0]!.pos === 2) { expect(r.lastCard?.startsWith('owambe')).toBe(true); expect(r.decks.owambe.draw.length + r.decks.owambe.discard.length + r.players[0]!.jailCards.length).toBe(8); return; }
+    }
+    throw new Error('no seed landed on Owambe');
+  });
+});
+
+describe('Free Parking jackpot', () => {
+  const landOn = (s: GameState, target: number, from: number) => {
+    for (let seed = 1; seed < 5000; seed++) {
+      const t = clone(s); t.rng = seed; t.players[0]!.pos = from;
+      const r = reduce(t, { type: 'ROLL' });
+      if (r.players[0]!.pos === target && !r.lastRollDouble) return { before: t, after: r };
+    }
+    throw new Error('no seed');
+  };
+
+  it('is off by default: taxes vanish and parking pays nothing', () => {
+    const { after } = landOn(createGame(['A', 'B'], 1), 4, 0);
+    expect(after.jackpot).toBe(0);
+  });
+
+  it('collects taxes, fines and card payments into the pot when the rule is on', () => {
+    const s = createGame(['A', 'B'], 1, { jackpot: true });
+    expect(landOn(s, 4, 0).after.jackpot).toBe(200);
+    expect(applyCard(s, 'owambe:3').jackpot).toBe(50);
+    s.players[0]!.inJail = true; s.players[0]!.pos = 10;
+    expect(reduce(s, { type: 'PAY_JAIL' }).jackpot).toBe(50);
+  });
+
+  it('pays the whole pot to the player who lands on Free Parking, then resets it', () => {
+    const s = createGame(['A', 'B'], 1, { jackpot: true }); s.jackpot = 340;
+    const { after } = landOn(s, 20, 14);
+    expect(after.jackpot).toBe(0);
+    expect(after.players[0]!.cash).toBe(1840);
   });
 });

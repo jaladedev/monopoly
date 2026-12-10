@@ -17,8 +17,9 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 ## Engine status
 
-Done: roll and move, GO salary, buy, auctions (decline triggers a round of bids), mortgages, houses and hotels (even building), rent with houses, stations, utilities, tax, jail, three doubles, debt phase (raise cash by mortgaging or selling houses, or declare bankruptcy), bankruptcy to a creditor, winner.
+Done: roll and move, GO salary, buy, auctions, mortgages, houses and hotels (even building), rent with houses, stations, utilities, tax, jail (pay, roll doubles, Get out of jail free), three doubles, debt phase and bankruptcy, Owambe and Go-Slow decks (shuffled per game, reshuffle when empty), optional Free Parking jackpot (`createGame(names, seed, { jackpot: true })`), winner.
 
-TODO: Owambe and Go-Slow card decks, Free Parking jackpot, trades, bots, real rent table (placeholder curve is in `rentFor`), forced jail fee when broke.
+TODO: trades, bots, real rent table (placeholder curve is in `rentFor`), forced jail fee when broke, trading Get out of jail free cards.
 
+Card text lives in `packages/engine/src/cards.ts`; add or change cards there, no rule code needed for the existing effect types.
 `actingPlayer(state)` says whose input the game is waiting for. The room server rejects actions from any other seat.
