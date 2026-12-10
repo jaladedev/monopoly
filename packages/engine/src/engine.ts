@@ -1,42 +1,51 @@
-import { BOARD, GO_SALARY, GOTOJAIL_INDEX, JAIL_FEE, JAIL_INDEX, groupMembers } from './board';
+import { BOARD, GO_SALARY, GOTOJAIL_INDEX, HOUSE_COST, JAIL_FEE, JAIL_INDEX, MAX_HOUSES, groupMembers, mortgageValue, unmortgageCost } from './board';
 import { rollDie } from './rng';
-import type { Action, GameState, Player } from './types';
-
-export function createGame(names: string[], seed: number, startCash = 1500): GameState {
-  if (names.length < 2 || names.length > 6) throw new Error('2 to 6 players');
-  return {
-    players: names.map((name, n) => ({ id: `p${n}`, name, cash: startCash, pos: 0, inJail: false, jailTurns: 0, bankrupt: false })),
-    holdings: {},
-    turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
-    rng: seed | 0, round: 1, log: [], winner: null,
-  };
-}
+import type { Action, GameState, Phase, Player } from './types';
 
 /** State is plain JSON, so a JSON clone is safe and works in every runtime (no DOM or Node typings needed). */
 export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 const cur = (s: GameState): Player => s.players[s.turn]!;
 
-function ownedInGroup(s: GameState, owner: number, group: string): number {
-  return groupMembers(group).filter((i) => s.holdings[i]?.owner === owner).length;
+export function createGame(names: string[], seed: number, startCash = 1500): GameState {
+  if (names.length < 2 || names.length > 6) throw new Error('2 to 6 players');
+  return {
+    players: names.map((name, n) => ({ id: `p${n}`, name, cash: startCash, pos: 0, inJail: false, jailTurns: 0, bankrupt: false })),
+    holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
+    rng: seed | 0, round: 1, log: [], winner: null, auction: null, debt: null,
+  };
 }
+
+/** Whose input the game is waiting for. The server must check the socket's seat against this. */
+export function actingPlayer(s: GameState): number {
+  return s.phase === 'auction' && s.auction ? s.auction.toAct : s.turn;
+}
+
+const groupOf = (sq: number): string | undefined => BOARD[sq]!.group;
+const ownedInGroup = (s: GameState, owner: number, group: string): number =>
+  groupMembers(group).filter((i) => s.holdings[i]?.owner === owner).length;
+const hasFullSet = (s: GameState, owner: number, group: string): boolean =>
+  ownedInGroup(s, owner, group) === groupMembers(group).length;
+
+// Placeholder rent curve: 8% of price; doubled on an unbuilt full set; then multipliers per house level.
+// Replace with the real table from the deed screen.
+const HOUSE_RENT_MULT = [5, 15, 45, 80, 125];
 
 export function rentFor(s: GameState, square: number, diceTotal: number): number {
   const sq = BOARD[square]!;
   const h = s.holdings[square];
   if (!h || h.mortgaged) return 0;
   if (sq.kind === 'station') {
-    const n = BOARD.filter((b) => b.kind === 'station' && s.holdings[b.i]?.owner === h.owner).length;
+    const n = BOARD.filter((b) => b.kind === 'station' && s.holdings[b.i]?.owner === h.owner && !s.holdings[b.i]!.mortgaged).length;
     return 25 * 2 ** (n - 1);
   }
   if (sq.kind === 'utility') {
-    const n = BOARD.filter((b) => b.kind === 'utility' && s.holdings[b.i]?.owner === h.owner).length;
+    const n = BOARD.filter((b) => b.kind === 'utility' && s.holdings[b.i]?.owner === h.owner && !s.holdings[b.i]!.mortgaged).length;
     return (n === 2 ? 10 : 4) * diceTotal;
   }
-  // Placeholder rent curve: 8% of price, doubled on a full set. Replace with the real table from the deed screen.
   const base = Math.round((sq.price ?? 0) * 0.08);
-  const full = sq.group ? ownedInGroup(s, h.owner, sq.group) === groupMembers(sq.group).length : false;
-  return full ? base * 2 : base;
+  if (h.houses > 0) return base * HOUSE_RENT_MULT[h.houses - 1]!;
+  return sq.group && hasFullSet(s, h.owner, sq.group) ? base * 2 : base;
 }
 
 function checkWinner(s: GameState): void {
@@ -44,24 +53,45 @@ function checkWinner(s: GameState): void {
   if (alive.length === 1) { s.winner = alive[0]!.i; s.phase = 'over'; s.log.push(`${alive[0]!.p.name} wins`); }
 }
 
-/** Pay `amount` from player `from` to player `to` (or the bank when null). Bankrupts the payer if short. */
-function pay(s: GameState, from: number, to: number | null, amount: number): void {
+function bankrupt(s: GameState, from: number, to: number | null): void {
   const p = s.players[from]!;
-  if (p.cash >= amount) {
-    p.cash -= amount;
-    if (to !== null) s.players[to]!.cash += amount;
-    return;
-  }
-  // TODO: offer mortgage / sell houses before declaring bankruptcy (see Mortgage screen).
   if (to !== null) s.players[to]!.cash += p.cash;
   p.cash = 0; p.bankrupt = true;
   for (const [k, h] of Object.entries(s.holdings)) {
     if (h.owner !== from) continue;
-    if (to !== null) s.holdings[Number(k)] = { ...h, owner: to };
+    if (to !== null) s.holdings[Number(k)] = { owner: to, houses: 0, mortgaged: h.mortgaged }; // houses are sold back to the bank
     else delete s.holdings[Number(k)];
   }
+  s.debt = null; s.auction = null;
   s.log.push(`${p.name} is bankrupt`);
   checkWinner(s);
+}
+
+/** Cash a player could raise by mortgaging everything and selling every house. */
+function liquidationValue(s: GameState, who: number): number {
+  let v = 0;
+  for (const [k, h] of Object.entries(s.holdings)) {
+    if (h.owner !== who) continue;
+    const sq = BOARD[Number(k)]!;
+    if (!h.mortgaged) v += mortgageValue(sq.price!);
+    if (h.houses > 0) v += h.houses * Math.floor(HOUSE_COST[sq.group!]! / 2);
+  }
+  return v;
+}
+
+/**
+ * Pay `amount` from `from` to `to` (or the bank). If short but able to raise the money by mortgaging
+ * and selling houses, enter the 'debt' phase; if not, the payer is bankrupt immediately.
+ */
+function pay(s: GameState, from: number, to: number | null, amount: number, resume: 'roll' | 'end'): void {
+  const p = s.players[from]!;
+  if (p.cash >= amount) { p.cash -= amount; if (to !== null) s.players[to]!.cash += amount; return; }
+  if (p.cash + liquidationValue(s, from) >= amount) {
+    s.debt = { to, amount, resume }; s.phase = 'debt';
+    s.log.push(`${p.name} owes ₦${amount} and must raise cash`);
+    return;
+  }
+  bankrupt(s, from, to);
 }
 
 function goToJail(s: GameState): void {
@@ -73,9 +103,8 @@ function goToJail(s: GameState): void {
 
 function moveBy(s: GameState, steps: number): void {
   const p = cur(s);
-  const to = (p.pos + steps) % 40;
   if (p.pos + steps >= 40) { p.cash += GO_SALARY; s.log.push(`${p.name} passes GO (+₦${GO_SALARY})`); }
-  p.pos = to;
+  p.pos = (p.pos + steps) % 40;
 }
 
 function land(s: GameState): void {
@@ -84,30 +113,76 @@ function land(s: GameState): void {
   s.phase = 'end';
   switch (sq.kind) {
     case 'gotojail': goToJail(s); break;
-    case 'tax': s.log.push(`${p.name} pays ₦${sq.amount} ${sq.name}`); pay(s, s.turn, null, sq.amount!); break;
+    case 'tax': s.log.push(`${p.name} pays ₦${sq.amount} ${sq.name}`); pay(s, s.turn, null, sq.amount!, 'end'); break;
     case 'card': s.log.push(`${p.name} draws a ${sq.name} card (not implemented yet)`); break; // TODO: card decks
     case 'prop': case 'station': case 'utility': {
       const h = s.holdings[sq.i];
       if (!h) { s.phase = 'buy'; break; }
       if (h.owner !== s.turn) {
         const rent = rentFor(s, sq.i, s.dice[0] + s.dice[1]);
-        if (rent > 0) { s.log.push(`${p.name} pays ₦${rent} rent to ${s.players[h.owner]!.name}`); pay(s, s.turn, h.owner, rent); }
+        if (rent > 0) { s.log.push(`${p.name} pays ₦${rent} rent to ${s.players[h.owner]!.name}`); pay(s, s.turn, h.owner, rent, 'end'); }
       }
       break;
     }
     default: break; // go, jail (visiting), park
   }
-  if (s.phase === 'end' && p.bankrupt) s.lastRollDouble = false;
 }
 
-function assertPhase(s: GameState, ...ok: GameState['phase'][]): void {
+function assertPhase(s: GameState, ...ok: Phase[]): void {
   if (!ok.includes(s.phase)) throw new Error(`Illegal action in phase ${s.phase}`);
+}
+
+/* ---------- auctions ---------- */
+
+function nextBidder(s: GameState, from: number): number | null {
+  const a = s.auction!;
+  for (let k = 1; k <= s.players.length; k++) {
+    const i = (from + k) % s.players.length;
+    if (!s.players[i]!.bankrupt && !a.passed.includes(i) && i !== a.highBidder) return i;
+  }
+  return null;
+}
+
+function startAuction(s: GameState, square: number): void {
+  s.auction = { square, high: 0, highBidder: null, passed: [], toAct: s.turn };
+  s.phase = 'auction';
+  s.auction.toAct = nextBidder(s, s.turn) ?? s.turn;
+  s.log.push(`Auction started for ${BOARD[square]!.name}`);
+}
+
+/** Close the auction if it is decided; otherwise move to the next bidder. */
+function advanceAuction(s: GameState, from: number): void {
+  const a = s.auction!;
+  const next = nextBidder(s, from);
+  if (a.highBidder !== null && next === null) {
+    const w = s.players[a.highBidder]!;
+    w.cash -= a.high;
+    s.holdings[a.square] = { owner: a.highBidder, houses: 0, mortgaged: false };
+    s.log.push(`${w.name} won ${BOARD[a.square]!.name} for ₦${a.high}`);
+    s.auction = null; s.phase = 'end';
+  } else if (a.highBidder === null && next === null) {
+    s.log.push(`${BOARD[a.square]!.name} went unsold`);
+    s.auction = null; s.phase = 'end';
+  } else a.toAct = next!;
+}
+
+/* ---------- houses and mortgages ---------- */
+
+function ownedHolding(s: GameState, square: number) {
+  const h = s.holdings[square];
+  if (!h || h.owner !== s.turn) throw new Error('You do not own that property');
+  return h;
+}
+
+function groupHouses(s: GameState, group: string): number[] {
+  return groupMembers(group).map((i) => s.holdings[i]?.houses ?? 0);
 }
 
 /** Pure reducer. Throws on illegal actions; the server should catch and reject the intent. */
 export function reduce(prev: GameState, action: Action): GameState {
   const s = clone(prev);
   const p = cur(s);
+  const manage: Phase[] = ['roll', 'end', 'debt'];
   switch (action.type) {
     case 'ROLL': {
       assertPhase(s, 'roll');
@@ -117,8 +192,8 @@ export function reduce(prev: GameState, action: Action): GameState {
       s.log.push(`${p.name} rolled ${d1} + ${d2}`);
       if (p.inJail) {
         if (isDouble) { p.inJail = false; p.jailTurns = 0; }
-        else if (++p.jailTurns >= 3) { pay(s, s.turn, null, JAIL_FEE); p.inJail = false; p.jailTurns = 0; if (p.bankrupt) { s.phase = s.phase === 'over' ? 'over' : 'end'; return s; } }
-        else { s.lastRollDouble = false; s.phase = 'end'; return s; }
+        else if (p.jailTurns + 1 >= 3 && p.cash >= JAIL_FEE) { p.cash -= JAIL_FEE; p.inJail = false; p.jailTurns = 0; }
+        else { p.jailTurns++; s.lastRollDouble = false; s.phase = 'end'; return s; } // simplification: can't force the fee if broke; mortgage then PAY_JAIL
         s.lastRollDouble = false; // leaving jail never grants another roll
         moveBy(s, d1 + d2); land(s); return s;
       }
@@ -140,15 +215,92 @@ export function reduce(prev: GameState, action: Action): GameState {
     }
     case 'DECLINE': {
       assertPhase(s, 'buy');
-      s.log.push(`${p.name} declined ${BOARD[p.pos]!.name}`); // TODO: auction
-      s.phase = 'end';
+      s.log.push(`${p.name} declined ${BOARD[p.pos]!.name}`);
+      startAuction(s, p.pos);
+      return s;
+    }
+    case 'BID': {
+      assertPhase(s, 'auction');
+      const a = s.auction!; const me = s.players[a.toAct]!;
+      if (!Number.isInteger(action.amount) || action.amount <= a.high) throw new Error('Bid must beat the current high bid');
+      if (action.amount > me.cash) throw new Error('Not enough cash');
+      a.high = action.amount; a.highBidder = a.toAct;
+      s.log.push(`${me.name} bids ₦${a.high}`);
+      advanceAuction(s, a.toAct);
+      return s;
+    }
+    case 'PASS_BID': {
+      assertPhase(s, 'auction');
+      const a = s.auction!;
+      const who = a.toAct;
+      a.passed.push(who);
+      s.log.push(`${s.players[who]!.name} passes`);
+      advanceAuction(s, who);
       return s;
     }
     case 'PAY_JAIL': {
       assertPhase(s, 'roll');
       if (!p.inJail) throw new Error('Not in jail');
-      pay(s, s.turn, null, JAIL_FEE);
-      if (!p.bankrupt) { p.inJail = false; p.jailTurns = 0; s.log.push(`${p.name} paid ₦${JAIL_FEE} to leave jail`); }
+      if (p.cash < JAIL_FEE) throw new Error('Not enough cash');
+      p.cash -= JAIL_FEE; p.inJail = false; p.jailTurns = 0;
+      s.log.push(`${p.name} paid ₦${JAIL_FEE} to leave jail`);
+      return s;
+    }
+    case 'MORTGAGE': {
+      assertPhase(s, ...manage);
+      const h = ownedHolding(s, action.square); const sq = BOARD[action.square]!;
+      if (h.mortgaged) throw new Error('Already mortgaged');
+      if (sq.group && groupHouses(s, sq.group).some((n) => n > 0)) throw new Error('Sell the houses in this set first');
+      h.mortgaged = true; p.cash += mortgageValue(sq.price!);
+      s.log.push(`${p.name} mortgaged ${sq.name}`);
+      return s;
+    }
+    case 'UNMORTGAGE': {
+      assertPhase(s, 'roll', 'end');
+      const h = ownedHolding(s, action.square); const sq = BOARD[action.square]!;
+      if (!h.mortgaged) throw new Error('Not mortgaged');
+      const cost = unmortgageCost(sq.price!);
+      if (p.cash < cost) throw new Error('Not enough cash');
+      p.cash -= cost; h.mortgaged = false;
+      s.log.push(`${p.name} unmortgaged ${sq.name}`);
+      return s;
+    }
+    case 'BUILD': {
+      assertPhase(s, 'roll', 'end');
+      const h = ownedHolding(s, action.square); const sq = BOARD[action.square]!;
+      if (sq.kind !== 'prop') throw new Error('Cannot build here');
+      if (!hasFullSet(s, s.turn, sq.group!)) throw new Error('You need the whole colour set');
+      if (groupMembers(sq.group!).some((i) => s.holdings[i]!.mortgaged)) throw new Error('Unmortgage the set first');
+      if (h.houses >= MAX_HOUSES) throw new Error('Already a hotel');
+      if (h.houses > Math.min(...groupHouses(s, sq.group!))) throw new Error('Build evenly across the set');
+      const cost = HOUSE_COST[sq.group!]!;
+      if (p.cash < cost) throw new Error('Not enough cash');
+      p.cash -= cost; h.houses++;
+      s.log.push(`${p.name} built on ${sq.name} (${h.houses === MAX_HOUSES ? 'hotel' : h.houses + ' house(s)'})`);
+      return s;
+    }
+    case 'SELL_HOUSE': {
+      assertPhase(s, ...manage);
+      const h = ownedHolding(s, action.square); const sq = BOARD[action.square]!;
+      if (h.houses === 0) throw new Error('No houses here');
+      if (h.houses < Math.max(...groupHouses(s, sq.group!))) throw new Error('Sell evenly across the set');
+      h.houses--; p.cash += Math.floor(HOUSE_COST[sq.group!]! / 2);
+      s.log.push(`${p.name} sold a house on ${sq.name}`);
+      return s;
+    }
+    case 'PAY_DEBT': {
+      assertPhase(s, 'debt');
+      const d = s.debt!;
+      if (p.cash < d.amount) throw new Error('Raise more cash first');
+      p.cash -= d.amount; if (d.to !== null) s.players[d.to]!.cash += d.amount;
+      s.debt = null; s.phase = d.resume;
+      s.log.push(`${p.name} paid the ₦${d.amount} debt`);
+      return s;
+    }
+    case 'DECLARE_BANKRUPT': {
+      assertPhase(s, 'debt');
+      bankrupt(s, s.turn, s.debt!.to);
+      if (s.phase !== 'over') s.phase = 'end';
       return s;
     }
     case 'END_TURN': {

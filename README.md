@@ -17,5 +17,8 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 ## Engine status
 
-Done: roll and move, GO salary, buy, rent (placeholder curve), stations, utilities, tax, jail, three doubles, bankruptcy to creditor, winner.
-TODO: auctions, mortgages and houses, Owambe and Go-Slow card decks, Free Parking jackpot, trades, bots.
+Done: roll and move, GO salary, buy, auctions (decline triggers a round of bids), mortgages, houses and hotels (even building), rent with houses, stations, utilities, tax, jail, three doubles, debt phase (raise cash by mortgaging or selling houses, or declare bankruptcy), bankruptcy to a creditor, winner.
+
+TODO: Owambe and Go-Slow card decks, Free Parking jackpot, trades, bots, real rent table (placeholder curve is in `rentFor`), forced jail fee when broke.
+
+`actingPlayer(state)` says whose input the game is waiting for. The room server rejects actions from any other seat.

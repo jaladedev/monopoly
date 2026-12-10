@@ -22,7 +22,10 @@ export interface Player {
 
 export interface Holding { owner: number; houses: number; mortgaged: boolean }
 
-export type Phase = 'roll' | 'buy' | 'end' | 'over';
+export type Phase = 'roll' | 'buy' | 'auction' | 'debt' | 'end' | 'over';
+
+export interface Auction { square: number; high: number; highBidder: number | null; passed: number[]; toAct: number }
+export interface Debt { to: number | null; amount: number; resume: 'roll' | 'end' }
 
 export interface GameState {
   players: Player[];
@@ -36,6 +39,8 @@ export interface GameState {
   round: number;
   log: string[];
   winner: number | null;
+  auction: Auction | null;
+  debt: Debt | null;
 }
 
 export type Action =
@@ -43,4 +48,12 @@ export type Action =
   | { type: 'BUY' }
   | { type: 'DECLINE' }
   | { type: 'PAY_JAIL' }
-  | { type: 'END_TURN' };
+  | { type: 'END_TURN' }
+  | { type: 'MORTGAGE'; square: number }
+  | { type: 'UNMORTGAGE'; square: number }
+  | { type: 'BUILD'; square: number }
+  | { type: 'SELL_HOUSE'; square: number }
+  | { type: 'BID'; amount: number }
+  | { type: 'PASS_BID' }
+  | { type: 'PAY_DEBT' }
+  | { type: 'DECLARE_BANKRUPT' };

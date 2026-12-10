@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, clone, createGame, reduce, rentFor } from '../src';
+import { BOARD, actingPlayer, clone, createGame, reduce, rentFor } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -99,5 +99,109 @@ describe('engine', () => {
     const after = reduce(s, { type: 'PAY_JAIL' });
     expect(after.players[0]!.inJail).toBe(false);
     expect(after.players[0]!.cash).toBe(1450);
+  });
+});
+
+const give = (s: GameState, who: number, ...sq: number[]) => sq.forEach((i) => { s.holdings[i] = { owner: who, houses: 0, mortgaged: false }; });
+const act = (s: GameState, ...a: Parameters<typeof reduce>[1][]) => a.reduce((x, y) => reduce(x, y), s);
+
+describe('mortgages and houses', () => {
+  it('mortgages for half price and unmortgages with 10% interest', () => {
+    const s = base(); give(s, 0, 1);
+    const m = reduce(s, { type: 'MORTGAGE', square: 1 });
+    expect(m.players[0]!.cash).toBe(1530);
+    expect(rentFor(m, 1, 7)).toBe(0);
+    const u = reduce(m, { type: 'UNMORTGAGE', square: 1 });
+    expect(u.players[0]!.cash).toBe(1530 - 33);
+  });
+
+  it('only builds on a full set, evenly, and charges the house cost', () => {
+    const s = base(); give(s, 0, 1);
+    expect(() => reduce(s, { type: 'BUILD', square: 1 })).toThrow();
+    give(s, 0, 3);
+    const a = reduce(s, { type: 'BUILD', square: 1 });
+    expect(a.players[0]!.cash).toBe(1450);
+    expect(() => reduce(a, { type: 'BUILD', square: 1 })).toThrow(/evenly/);
+    const b = reduce(a, { type: 'BUILD', square: 3 });
+    expect(b.holdings[3]!.houses).toBe(1);
+  });
+
+  it('raises rent with houses and blocks mortgaging a built set', () => {
+    const s = base(); give(s, 0, 1, 3);
+    const a = act(s, { type: 'BUILD', square: 1 });
+    expect(rentFor(a, 1, 7)).toBe(Math.round(60 * 0.08) * 5);
+    expect(() => reduce(a, { type: 'MORTGAGE', square: 3 })).toThrow(/houses/);
+  });
+});
+
+describe('auctions', () => {
+  function atBuy(): GameState {
+    for (let seed = 1; seed < 500; seed++) {
+      const s = reduce(createGame(['A', 'B', 'C'], seed), { type: 'ROLL' });
+      if (s.phase === 'buy') return s;
+    }
+    throw new Error('no seed');
+  }
+
+  it('sells to the high bidder when the others pass', () => {
+    let s = atBuy(); const sq = s.players[0]!.pos;
+    s = reduce(s, { type: 'DECLINE' });
+    expect(s.phase).toBe('auction');
+    expect(actingPlayer(s)).toBe(1);
+    s = act(s, { type: 'BID', amount: 10 }, { type: 'BID', amount: 20 });
+    expect(actingPlayer(s)).toBe(0);
+    s = act(s, { type: 'PASS_BID' }, { type: 'PASS_BID' });
+    expect(s.phase).toBe('end');
+    expect(s.holdings[sq]!.owner).toBe(2);
+    expect(s.players[2]!.cash).toBe(1480);
+  });
+
+  it('leaves the property unsold if everyone passes', () => {
+    let s = atBuy(); const sq = s.players[0]!.pos;
+    s = act(s, { type: 'DECLINE' }, { type: 'PASS_BID' }, { type: 'PASS_BID' }, { type: 'PASS_BID' });
+    expect(s.phase).toBe('end');
+    expect(s.holdings[sq]).toBeUndefined();
+  });
+
+  it('rejects low bids and bids above cash', () => {
+    let s = atBuy(); s = reduce(s, { type: 'DECLINE' });
+    expect(() => reduce(s, { type: 'BID', amount: 0 })).toThrow();
+    expect(() => reduce(s, { type: 'BID', amount: 99999 })).toThrow();
+  });
+});
+
+describe('debt', () => {
+  it('lets a player raise cash by mortgaging, then pay', () => {
+    const s = base(); give(s, 0, 31, 32);
+    s.players[0]!.cash = 10; s.phase = 'debt'; s.debt = { to: 1, amount: 300, resume: 'end' };
+    expect(() => reduce(s, { type: 'PAY_DEBT' })).toThrow();
+    let d = act(s, { type: 'MORTGAGE', square: 31 }, { type: 'MORTGAGE', square: 32 });
+    d = reduce(d, { type: 'PAY_DEBT' });
+    expect(d.phase).toBe('end');
+    expect(d.debt).toBeNull();
+    expect(d.players[0]!.cash).toBe(10);
+    expect(d.players[1]!.cash).toBe(1800);
+  });
+
+  it('goes bankrupt at once when even full liquidation cannot cover the bill', () => {
+    const s = base(); s.players[0]!.cash = 0; s.players[0]!.pos = 2;
+    s.holdings[4] = { owner: 1, houses: 0, mortgaged: false };
+    // pay() path: tax square 4 costs 200 and player 0 owns nothing
+    s.players[0]!.pos = 0;
+    for (let seed = 1; seed < 3000; seed++) {
+      const t = clone(s); t.rng = seed; t.players[0]!.pos = 0;
+      const r = reduce(t, { type: 'ROLL' });
+      if (BOARD[r.players[0]!.pos]!.kind === 'tax') { expect(r.players[0]!.bankrupt).toBe(true); return; }
+    }
+    throw new Error('no seed landed on tax');
+  });
+
+  it('declares bankruptcy to the creditor when the player gives up', () => {
+    const s = base(); s.phase = 'debt'; s.debt = { to: 1, amount: 100, resume: 'end' };
+    give(s, 0, 1); s.players[0]!.cash = 0;
+    const r = reduce(s, { type: 'DECLARE_BANKRUPT' });
+    expect(r.players[0]!.bankrupt).toBe(true);
+    expect(r.holdings[1]!.owner).toBe(1);
+    expect(r.phase).toBe('end');
   });
 });

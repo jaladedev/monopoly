@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { createGame, reduce } from '@lagos/engine';
+import { actingPlayer, createGame, reduce } from '@lagos/engine';
 import type { Action, GameState } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room> }
@@ -33,16 +33,22 @@ export class Room extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (typeof raw !== 'string') return;
-    let msg: { t: 'start'; names: string[] } | { t: 'act'; action: Action };
+    let msg: { t: 'join'; seat: number } | { t: 'start'; names: string[] } | { t: 'act'; action: Action };
     try { msg = JSON.parse(raw); } catch { return; }
     try {
+      if (msg.t === 'join') {
+        // TODO: replace with a signed token from Supabase auth; a bare seat number can be spoofed.
+        ws.serializeAttachment({ seat: msg.seat });
+        return;
+      }
       let state = await this.load();
       if (msg.t === 'start' && !state) {
         // The server picks the seed, so clients can't influence dice.
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
         state = createGame(msg.names, seed);
       } else if (msg.t === 'act' && state) {
-        // TODO: check that this socket belongs to the player whose turn it is (auth token in the attachment).
+        const seat = (ws.deserializeAttachment() as { seat?: number } | null)?.seat;
+        if (seat !== actingPlayer(state)) throw new Error('Not your turn');
         state = reduce(state, msg.action);
       } else return;
       await this.ctx.storage.put('state', state);

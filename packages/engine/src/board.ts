@@ -29,3 +29,11 @@ export const GOTOJAIL_INDEX = 30;
 export function groupMembers(group: string): number[] {
   return BOARD.filter((s) => s.group === group).map((s) => s.i);
 }
+
+/** Cost to build one house (a hotel is the fifth level). */
+export const HOUSE_COST: Record<string, number> = {
+  brown: 50, lblue: 50, pink: 100, orange: 100, red: 150, yellow: 150, green: 200, blue: 200,
+};
+export const MAX_HOUSES = 5; // 5 = hotel
+export const mortgageValue = (price: number): number => Math.floor(price / 2);
+export const unmortgageCost = (price: number): number => Math.ceil(mortgageValue(price) * 1.1);
