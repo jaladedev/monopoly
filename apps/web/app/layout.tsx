@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { SettingsApplier } from '@/components/SettingsApplier';
 
 export const metadata: Metadata = {
   title: 'Lagos Tycoon',
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
       </head>
-      <body>{children}</body>
+      <body><SettingsApplier />{children}</body>
     </html>
   );
 }

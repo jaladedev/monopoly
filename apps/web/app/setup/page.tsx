@@ -9,8 +9,12 @@ import { saveSession } from '@/lib/session';
 import type { SeatConfig } from '@/lib/session';
 
 const CASH = [1000, 1500, 2500];
-const CYCLE: (BotLevel | null)[] = [null, 'cautious', 'balanced', 'aggressive'];
 const label = (b: BotLevel | null): string => (b ? `Bot · ${b[0]!.toUpperCase()}${b.slice(1)}` : 'Human');
+const LEVELS: { id: BotLevel; name: string; note: string }[] = [
+  { id: 'cautious', name: 'Cautious', note: 'Saves cash, builds slowly.' },
+  { id: 'balanced', name: 'Balanced', note: 'Buys most tiles, bids fairly.' },
+  { id: 'aggressive', name: 'Aggressive', note: 'Buys everything and bids high.' },
+];
 
 const DEFAULTS: SeatConfig[] = [
   { name: 'Tunde', color: TOKEN_COLORS[0]!, bot: null },
@@ -24,6 +28,8 @@ export default function Setup() {
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULTS);
   const [cash, setCash] = useState(1500);
   const [jackpot, setJackpot] = useState(false);
+  const [picking, setPicking] = useState<number | null>(null); // seat whose bot level is being chosen
+  const [level, setLevel] = useState<BotLevel>('balanced');
 
   const patch = (i: number, p: Partial<SeatConfig>) => setSeats((s) => s.map((x, n) => (n === i ? { ...x, ...p } : x)));
 
@@ -59,6 +65,31 @@ export default function Setup() {
 
   const humans = seats.filter((s) => !s.bot).length;
 
+  const pick = (i: number) => { setLevel(seats[i]!.bot ?? 'balanced'); setPicking(i); };
+
+  if (picking !== null && seats[picking]) {
+    const who = seats[picking]!.name.trim() || `Player ${picking + 1}`;
+    return (
+      <main className="screen light" style={{ paddingTop: 44 }}>
+        <h1>Bot difficulty</h1>
+        <p>Pick how {who} plays.</p>
+        <div className="card" role="radiogroup" aria-label={`Difficulty for ${who}`}>
+          {LEVELS.map((l) => (
+            <button key={l.id} role="radio" aria-checked={level === l.id} className="row lang" onClick={() => setLevel(l.id)}>
+              <span style={{ flex: 1, textAlign: 'left', fontSize: 15 }}><b>{l.name}</b><span className="sub">{l.note}</span></span>
+              <span className="radio" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        {seats[picking]!.bot && <button className="link" onClick={() => { patch(picking, { bot: null }); setPicking(null); }}>Make {who} a human instead</button>}
+        <div className="btns spacer">
+          <button className="btn ghost" onClick={() => setPicking(null)}>Cancel</button>
+          <button className="btn orange" onClick={() => { patch(picking, { bot: level }); setPicking(null); }}>Save</button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
       <h1>Who’s playing?</h1>
@@ -69,7 +100,7 @@ export default function Setup() {
           <div className="row" key={i}>
             <button className="dot" style={{ background: s.color }} aria-label={`Change colour for ${s.name || `player ${i + 1}`}`} onClick={() => patch(i, { color: nextColor(i) })} />
             <input className="name-input" value={s.name} maxLength={14} aria-label={`Name for player ${i + 1}`} onChange={(e) => patch(i, { name: e.target.value })} />
-            <button className="tag" aria-label={`${s.name || `Player ${i + 1}`} is ${label(s.bot)}. Tap to change.`} onClick={() => patch(i, { bot: CYCLE[(CYCLE.indexOf(s.bot) + 1) % CYCLE.length]! })}>
+            <button className="tag" aria-label={`${s.name || `Player ${i + 1}`} is ${label(s.bot)}. Tap to change.`} onClick={() => pick(i)}>
               {label(s.bot)}
             </button>
             <button className="x" aria-label={`Remove ${s.name || `player ${i + 1}`}`} disabled={seats.length <= 2} onClick={() => setSeats(seats.filter((_, n) => n !== i))}>×</button>

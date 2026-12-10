@@ -6,7 +6,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 - `packages/engine`: pure TypeScript game rules (deterministic reducer). Runs on the server, offline in the app, and for bots.
 - `apps/rooms`: Cloudflare Worker + Durable Object (one per room, WebSocket hibernation).
-- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Home, Setup, Board, Roll. Host, Join and Online are shown as coming soon.
+- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Host, Join and Online are shown as coming soon.
 
 ## Run
 
@@ -44,3 +44,5 @@ Trades: a human picks a player, ticks squares, jail cards and cash on both sides
 Events: when a human draws a card, pays rent or Luxury tax, passes GO, goes to jail, wins the Free Parking jackpot or goes bankrupt, a screen of its own appears (`lib/events.ts` reads the engine's state and new log lines, `components/EventCard.tsx` shows it). Bots' events stay in the message line.
 
 `detectEvent`, the auction bid list and the engine's log lines depend on each other's wording, so change them together (tests in `test/events.test.ts` will catch a mismatch).
+
+Preferences (`lib/settings.ts`, `lib/use-settings.ts`): saved in `localStorage`, edited on Settings, Language and Accessibility with Save/Cancel. Larger text, Reduce motion and Vibration/Haptics change the app today, and Colour-blind-safe groups draws a pattern on each colour group of the board. Sound, Screen reader hints, Data saver and the language choice are saved but not used yet.

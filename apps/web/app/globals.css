@@ -155,3 +155,24 @@ label.own { cursor: pointer; }
 .playing.keep { background: #7EC8E3; box-shadow: 0 12px 0 #4C8CA3; }
 .playing .icon { font-size: 46px; font-weight: 700; margin-bottom: 8px; }
 .dark .playing p { color: var(--ink); font-size: 16px; }
+
+/* Menus, preferences, tutorial, splash */
+.row.lang { width: 100%; background: none; border-width: 0 0 1px; border-style: solid; border-color: var(--line); color: inherit; cursor: pointer; }
+.row.lang:last-child { border: 0; }
+.radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); flex: none; position: relative; }
+[aria-checked='true'] > .radio { border-color: var(--green); }
+[aria-checked='true'] > .radio::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--green); }
+.step-no { width: 64px; height: 64px; border-radius: 50%; background: var(--orange); color: var(--ink); font-family: var(--display); font-weight: 700; font-size: 32px; display: inline-flex; align-items: center; justify-content: center; }
+.dots { display: flex; gap: 8px; justify-content: center; }
+.dots span { width: 8px; height: 8px; border-radius: 50%; background: #2D5A45; }
+.dots span.on { background: var(--orange); width: 22px; border-radius: 4px; }
+.splash { justify-content: center; }
+.splash .spacer { margin-top: 40px; }
+.screen .btn.ghost { text-decoration: none; }
+a.btn.ghost { display: flex; }
+
+/* Accessibility choices */
+html[data-large-text='on'] .screen { zoom: 1.14; }
+html[data-reduce-motion='on'] .dice.rolling .die { animation: none; }
+html[data-reduce-motion='on'] .token { transition: none; }
+html[data-reduce-motion='on'] button { transition: none; }

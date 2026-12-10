@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reduce, waitingFor } from '@lagos/engine';
 import type { Action, Trade } from '@lagos/engine';
@@ -10,6 +11,7 @@ import { Dice } from './Dice';
 import { EventCard } from './EventCard';
 import { AuctionScreen, BuyScreen, GoSlowScreen, JailScreen, RaiseCashScreen, TaxScreen, TradeReviewScreen } from './screens/Decisions';
 import { GameOverScreen } from './screens/GameOver';
+import { LogScreen, PauseScreen } from './screens/Menu';
 import { BuildScreen, DeedScreen, PortfolioScreen } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
 import { Alert } from './screens/ui';
@@ -19,6 +21,8 @@ import { detectEvent } from '@/lib/events';
 import type { GameEvent } from '@/lib/events';
 import { loadSession, saveSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
+import { buzz, motionAllowed } from '@/lib/settings';
+import { useSettings } from '@/lib/use-settings';
 
 const BOT_DELAY = 850;
 const SETTLE = 800; // let the dice land before a full screen covers the board
@@ -26,9 +30,12 @@ const SETTLE = 800; // let the dice land before a full screen covers the board
 /** A screen the player opened themselves, as opposed to one the game is waiting on. */
 type Panel = { kind: 'portfolio' } | { kind: 'deed'; square: number } | { kind: 'build'; group: string } | { kind: 'trade'; draft: Trade | null };
 
-const animates = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === false;
+const animates = (): boolean => motionAllowed();
 
 export default function Game() {
+  const router = useRouter();
+  const [prefs] = useSettings();
+  const [menu, setMenu] = useState<null | 'pause' | 'log'>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined); // undefined = still loading
   const ref = useRef<Session | null>(null);
   const [rolls, setRolls] = useState(0);
@@ -53,7 +60,7 @@ export default function Game() {
     const cur = ref.current; if (!cur) return;
     try {
       commit({ ...cur, state: reduce(cur.state, a) });
-      if (a.type === 'ROLL') { setRolls((r) => r + 1); setSettling(animates()); }
+      if (a.type === 'ROLL') { setRolls((r) => r + 1); setSettling(animates()); buzz(); }
       if (a.type === 'PROPOSE_TRADE') setPanel(null);
       setToast(null);
     } catch (e) {
@@ -63,7 +70,7 @@ export default function Game() {
 
   // Bots move one step at a time so the dice and tokens can animate.
   useEffect(() => {
-    if (!session || handoff !== null || event !== null || session.state.phase === 'over') return;
+    if (!session || menu !== null || handoff !== null || event !== null || session.state.phase === 'over') return;
     const seat = waitingFor(session.state);
     const level = session.seats[seat]?.bot;
     if (!level) return;
@@ -75,7 +82,7 @@ export default function Game() {
       if (step.action.type === 'ROLL') setRolls((r) => r + 1);
     }, BOT_DELAY);
     return () => clearTimeout(t);
-  }, [session, handoff, event, commit]);
+  }, [session, menu, handoff, event, commit]);
 
   // With two or more humans, hide the screen between turns so players don’t see each other’s moves.
   useEffect(() => {
@@ -133,6 +140,15 @@ export default function Game() {
     );
   }
 
+  if (menu === 'pause') {
+    const mine = !botActing && (state.phase === 'roll' || state.phase === 'end');
+    return <PauseScreen state={state} seat={seat} canManage={mine}
+      onResume={() => setMenu(null)} onLog={() => setMenu('log')}
+      onManage={() => { setMenu(null); setPanel({ kind: 'portfolio' }); }}
+      onLeave={() => router.push('/')} />;
+  }
+  if (menu === 'log') return <LogScreen state={state} colors={colors} onBack={() => setMenu('pause')} />;
+
   // Full screens, once the dice have landed.
   if (!settling) {
     if (event) {
@@ -182,7 +198,7 @@ export default function Game() {
     <main className="screen dark" style={{ paddingTop: 20, paddingBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
         <h1>Lagos Tycoon</h1>
-        <Link href="/" style={{ color: 'var(--sage)', fontSize: 14 }}>Menu</Link>
+        <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 0 8px 8px' }} onClick={() => setMenu('pause')}>Menu</button>
       </div>
       <p>Round {state.round}{state.rules.jackpot ? ` · Jackpot ${naira(state.jackpot)}` : ''}</p>
 
@@ -198,7 +214,7 @@ export default function Game() {
         ))}
       </div>
 
-      <Board state={state} colors={colors} active={seat}>
+      <Board state={state} colors={colors} active={seat} patterns={prefs.colourBlind}>
         <Dice values={state.dice} rollKey={rolls} />
       </Board>
 

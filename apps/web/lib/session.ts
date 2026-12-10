@@ -1,7 +1,7 @@
 import type { BotLevel, GameState } from '@lagos/engine';
 
 export interface SeatConfig { name: string; color: string; bot: BotLevel | null }
-export interface Session { seats: SeatConfig[]; state: GameState }
+export interface Session { seats: SeatConfig[]; state: GameState; savedAt?: number }
 
 const KEY = 'lagos-tycoon:session:v1';
 
@@ -16,7 +16,7 @@ export function loadSession(): Session | null {
 }
 
 export function saveSession(s: Session): void {
-  try { window.localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: play on without saving */ }
+  try { window.localStorage.setItem(KEY, JSON.stringify({ ...s, savedAt: Date.now() })); } catch { /* private mode or full: play on without saving */ }
 }
 
 export function clearSession(): void {

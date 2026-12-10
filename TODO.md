@@ -12,8 +12,12 @@
 - [ ] Forced jail fee when broke
 
 ## Screens still to build
-- [ ] Rules, settings, pause, game log, tutorial, resume, bot difficulty, language, accessibility, splash
+- [x] Rules, settings, pause, game log, tutorial, resume, bot difficulty, language, accessibility, splash (offline set)
 - [ ] Card deck, Free Parking (no jackpot) and tablet layouts
+- [ ] Sound effects (the Sound toggle is saved but nothing plays yet)
+- [ ] Translations (Language choice is saved; only English text exists)
+- [ ] Screen reader hints and Data saver are saved but not used yet
+- [ ] Rules screen is read-only: turn timer, auction-on-decline and build-evenly are not engine options
 - [ ] Host, join, lobby, online rooms, chat, reconnect and profile screens
 
 ## Room server

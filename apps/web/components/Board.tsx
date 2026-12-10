@@ -6,6 +6,28 @@ import { naira } from '@/lib/geo';
 const OFFSETS: [number, number][] = [[-9, -5], [9, -5], [-9, 9], [9, 9], [0, 2], [0, -10]];
 const BAND = 9;
 
+/** One mark per colour group, drawn over the colour so groups can be told apart without it. */
+const GROUP_ORDER = Object.keys(GROUP_COLOR);
+function Patterns() {
+  const ink = '#14201A';
+  return (
+    <defs>
+      {GROUP_ORDER.map((g, k) => (
+        <pattern key={g} id={`grp-${g}`} width={6} height={6} patternUnits="userSpaceOnUse">
+          {k === 0 && <path d="M0 6L6 0" stroke={ink} strokeWidth={1.4} />}
+          {k === 1 && <path d="M0 0L6 6" stroke={ink} strokeWidth={1.4} />}
+          {k === 2 && <circle cx={3} cy={3} r={1.3} fill={ink} />}
+          {k === 3 && <path d="M0 3H6" stroke={ink} strokeWidth={1.4} />}
+          {k === 4 && <path d="M3 0V6" stroke={ink} strokeWidth={1.4} />}
+          {k === 5 && <path d="M0 0L6 6M0 6L6 0" stroke={ink} strokeWidth={1} />}
+          {k === 6 && <path d="M0 0H6M0 3H6" stroke={ink} strokeWidth={0.9} />}
+          {k === 7 && <rect x={1.5} y={1.5} width={3} height={3} fill={ink} />}
+        </pattern>
+      ))}
+    </defs>
+  );
+}
+
 export function squareLabel(sq: Square): string {
   switch (sq.kind) {
     case 'go': return 'GO';
@@ -25,12 +47,13 @@ function tileTitle(sq: Square): string {
   return sq.name;
 }
 
-export function Board({ state, colors, active, children }: { state: GameState; colors: string[]; active: number; children?: React.ReactNode }) {
+export function Board({ state, colors, active, patterns = false, children }: { state: GameState; colors: string[]; active: number; patterns?: boolean; children?: React.ReactNode }) {
   const summary = state.players.filter((p) => !p.bankrupt).map((p) => `${p.name} is on ${BOARD[p.pos]!.name}`).join('. ');
 
   return (
     <div className="board-wrap">
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label={`Game board. ${summary}.`}>
+        {patterns && <Patterns />}
         <rect width={SIZE} height={SIZE} rx={8} fill="#F6F1E4" />
         <rect x={CELL} y={CELL} width={SIZE - 2 * CELL} height={SIZE - 2 * CELL} fill="#E3EBDD" />
         {BOARD.map((sq) => {
@@ -50,6 +73,7 @@ export function Board({ state, colors, active, children }: { state: GameState; c
               <title>{tileTitle(sq)}</title>
               <rect x={px} y={py} width={CELL} height={CELL} fill={corner ? '#E3EBDD' : '#F6F1E4'} stroke="#14201A55" strokeWidth={0.8} />
               {band && <rect x={bx} y={by} width={vertical ? BAND : CELL} height={vertical ? CELL : BAND} fill={band} />}
+              {band && patterns && <rect x={bx} y={by} width={vertical ? BAND : CELL} height={vertical ? CELL : BAND} fill={`url(#grp-${sq.group})`} opacity={0.55} />}
               <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central" fontSize={sq.kind === 'prop' ? 9.5 : 8.5} fontWeight={700} fill="#14201A" style={{ fontFamily: 'var(--display)' }}>{squareLabel(sq)}</text>
               {h && band && h.houses > 0 && h.houses < 5 && Array.from({ length: h.houses }, (_, k) => (
                 <rect key={k} x={vertical ? bx + 2 : px + 4 + k * 8} y={vertical ? py + 4 + k * 8 : by + 2} width={5} height={5} fill="#fff" stroke="#14201A" strokeWidth={0.6} />
