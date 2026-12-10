@@ -6,7 +6,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 - `packages/engine`: pure TypeScript game rules (deterministic reducer). Runs on the server, offline in the app, and for bots.
 - `apps/rooms`: Cloudflare Worker + Durable Object (one per room, WebSocket hibernation).
-- `apps/web`: not created yet (Next.js PWA; start in phase 1 from the design canvas).
+- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Home, Setup, Board, Roll. Host, Join and Online are shown as coming soon.
 
 ## Run
 
@@ -14,6 +14,8 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
     npm test            # engine tests
     npm run typecheck
     npm run dev:rooms   # wrangler dev
+    npm run dev:web     # Next.js on http://localhost:3000
+    npm run build:web
 
 ## Engine status
 
@@ -25,3 +27,15 @@ TODO: bot pacing in the room server (one move per alarm so the UI can animate), 
 
 Card text lives in `packages/engine/src/cards.ts`; add or change cards there, no rule code needed for the existing effect types.
 `canAct(state, seat, action)` says whether a seat may send an action right now (trades involve two seats). The room server rejects anything else.
+
+## Web app
+
+`apps/web` imports `@lagos/engine` directly (`transpilePackages`), so the browser runs the same reducer and bots as the server.
+
+- `lib/geo.ts`: square index to board cell, colours, money format.
+- `lib/session.ts`: the saved game (`seats` + engine `state`).
+- `lib/bot-step.ts`: one bot move with the same safety fallback as `playBots`.
+- `components/Game.tsx`: the Board screen. Runs bots one move every 850 ms, hands the phone between humans, saves after every move.
+- `components/Board.tsx`, `Dice.tsx`, `Controls.tsx`, `Manage.tsx`: the board, dice, per-phase buttons and the properties sheet.
+
+Not built yet: trade proposals from a human, the Card/Jail/Tax screens (the log line shows what happened), settings.

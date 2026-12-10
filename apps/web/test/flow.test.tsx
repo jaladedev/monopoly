@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGame } from '@lagos/engine';
+import type { Session } from '@/lib/session';
+
+const push = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
+
+import Game from '@/components/Game';
+import Setup from '@/app/setup/page';
+
+const KEY = 'lagos-tycoon:session:v1';
+const read = (): Session => JSON.parse(window.localStorage.getItem(KEY)!);
+
+beforeEach(() => { window.localStorage.clear(); push.mockClear(); vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe('pass and play flow', () => {
+  it('Setup saves a 4-player game and goes to /play', () => {
+    render(<Setup />);
+    fireEvent.click(screen.getByText('Start game'));
+    const s = read();
+    expect(s.seats.map((x) => x.name)).toEqual(['Tunde', 'Amaka', 'Chidi', 'Bisi']);
+    expect(s.seats.map((x) => x.bot)).toEqual([null, null, 'cautious', 'balanced']);
+    expect(s.state.players[0]!.cash).toBe(1500);
+    expect(push).toHaveBeenCalledWith('/play');
+  });
+
+  it('hands the phone between two humans before each turn', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Amaka', color: '#D4468B', bot: null }], state: createGame(['Tunde', 'Amaka'], 4) }));
+    render(<Game />);
+    expect(screen.getByText('Pass the phone to Tunde')).toBeTruthy();
+    fireEvent.click(screen.getByText('I’m Tunde'));
+    fireEvent.click(screen.getByText('Roll dice'));
+    expect(screen.getAllByText(/Tunde rolled/).length).toBeGreaterThan(0);
+  });
+
+  it('plays several rounds with a human and a bot, with no errors', () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'balanced' }], state: createGame(['Tunde', 'Bisi'], 11) }));
+    render(<Game />);
+    const click = (re: RegExp): boolean => {
+      const b = screen.queryAllByRole('button').find((x) => re.test(x.textContent ?? '') && !(x as HTMLButtonElement).disabled);
+      if (b) { fireEvent.click(b); return true; }
+      return false;
+    };
+    for (let n = 0; n < 400 && read().state.round < 4 && read().state.phase !== 'over'; n++) {
+      const acted = click(/^Roll/) || click(/^Buy/) || click(/^End turn/) || click(/^Pass$/) || click(/^Pay ₦/) || click(/^Reject/) || click(/^Declare/);
+      if (!acted) act(() => { vi.advanceTimersByTime(900); });
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+    const s = read().state;
+    expect(s.round >= 4 || s.phase === 'over').toBe(true);
+    expect(s.log.some((l) => l.startsWith('Bisi'))).toBe(true); // the bot really played
+  });
+});

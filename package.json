@@ -1,11 +1,19 @@
 {
   "name": "lagos-tycoon",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "test": "npm test -w @lagos/engine",
-    "typecheck": "npm run typecheck -w @lagos/engine && npm run typecheck -w @lagos/rooms",
-    "dev:rooms": "npm run dev -w @lagos/rooms"
+    "test": "npm test -w @lagos/engine && npm test -w @lagos/web",
+    "typecheck": "npm run typecheck -w @lagos/engine && npm run typecheck -w @lagos/rooms && npm run typecheck -w @lagos/web",
+    "dev:rooms": "npm run dev -w @lagos/rooms",
+    "dev:web": "npm run dev -w @lagos/web",
+    "build:web": "npm run build -w @lagos/web"
   },
-  "devDependencies": { "typescript": "^5.6.0", "vitest": "^2.1.0" }
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
 }
