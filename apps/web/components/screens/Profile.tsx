@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PLAYER_COLORS } from '@lagos/engine';
+import { authConfigured, loadAuth, signOut } from '@/lib/auth';
+import type { AuthSession } from '@/lib/auth';
+import { pushSoon, syncProfile } from '@/lib/cloud';
 import { NAME_MAX, loadName, loadProfile, saveColor, saveName, sinceLabel, winRate } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
 
@@ -22,14 +25,19 @@ export function ProfileScreen() {
   const [name, setName] = useState('');
   const [p, setP] = useState<Profile | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the draft while the name is being edited
-  useEffect(() => { setName(loadName()); setP(loadProfile()); }, []);
+  const [auth, setAuth] = useState<AuthSession | null>(null);
+  useEffect(() => {
+    setName(loadName()); setP(loadProfile()); setAuth(loadAuth());
+    // Signed in: bring the record up to date with the cloud (a bigger record on another phone shows up here).
+    if (loadAuth()) void syncProfile().then((r) => { if (r === 'pulled') { setName(loadName()); setP(loadProfile()); } });
+  }, []);
   if (!p) return <main className="screen light" style={{ paddingTop: 44 }} aria-busy="true" />;
 
   const shown = name.trim() || 'Player';
   const commit = () => {
     if (editing === null) return;
     const n = editing.trim().slice(0, NAME_MAX);
-    if (n) { saveName(n); setName(n); }
+    if (n) { saveName(n); setName(n); pushSoon(); }
     setEditing(null);
   };
   const since = sinceLabel(p.since);
@@ -55,14 +63,22 @@ export function ProfileScreen() {
         <div role="radiogroup" aria-label="Token colour" style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
           {PLAYER_COLORS.map((c) => (
             <button key={c} role="radio" aria-checked={p.color === c} aria-label={COLOR_NAME[c] ?? c}
-              className="dot" onClick={() => setP(saveColor(c))}
+              className="dot" onClick={() => { setP(saveColor(c)); pushSoon(); }}
               style={{ width: 40, height: 40, background: c, padding: 0, boxShadow: p.color === c ? '0 0 0 3px var(--ink)' : undefined }} />
           ))}
         </div>
         <p style={{ fontSize: 12, marginTop: 10 }}>Used for you in new games, on this phone and online.</p>
       </div>
 
-      <p style={{ fontSize: 12 }}>Your record is saved on this phone. Signing in to keep it across devices is coming.</p>
+      {!authConfigured() && <p style={{ fontSize: 12 }}>Your record is saved on this phone.</p>}
+      {authConfigured() && (auth
+        ? (
+          <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ flex: 1, fontSize: 13 }}>Signed in as <b>{auth.email}</b>. Your record is kept for you online.</span>
+            <button className="btn ghost" style={{ minHeight: 40, width: 'auto', padding: '0 14px' }} onClick={() => { void signOut(); setAuth(null); }}>Sign out</button>
+          </div>
+        )
+        : <Link href="/signin" className="btn ghost">Save your progress</Link>)}
 
       {editing === null ? (
         <div className="btns spacer">

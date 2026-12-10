@@ -38,6 +38,9 @@ export function loadProfile(): Profile {
   } catch { return blank(); }
 }
 
+/** Replace the saved record (used when signing in brings a bigger one down from the cloud). */
+export function replaceProfile(p: Profile): void { store(p); }
+
 function store(p: Profile): void {
   try { window.localStorage.setItem(KEY, JSON.stringify({ ...p, recorded: p.recorded.slice(-KEEP) })); } catch { /* private mode: the profile lasts until the page closes */ }
 }
