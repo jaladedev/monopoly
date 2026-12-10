@@ -1,0 +1,11 @@
+{
+  "name": "lagos-tycoon",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm test -w @lagos/engine",
+    "typecheck": "npm run typecheck -w @lagos/engine && npm run typecheck -w @lagos/rooms",
+    "dev:rooms": "npm run dev -w @lagos/rooms"
+  },
+  "devDependencies": { "typescript": "^5.6.0", "vitest": "^2.1.0" }
+}
