@@ -18,6 +18,7 @@ interface Props { state: GameState; seat: number; send: (a: Action) => void }
 export function BuyScreen({ state, seat, send }: Props) {
   const me = state.players[seat]!;
   const sq = BOARD[me.pos]!; const price = sq.price!;
+  const pass = state.rules.auctionOnDecline === false ? 'Skip' : 'Auction';
   const after = me.cash >= price ? `After buying: ${naira(me.cash - price)}.` : 'Not enough to buy it.';
   const buttons = (buy: string, pass: string) => (
     <>
@@ -40,7 +41,7 @@ export function BuyScreen({ state, seat, send }: Props) {
           </div>
         </div>
         <p className="center">You have {naira(me.cash)}. {after}</p>
-        {buttons(`Buy for ${naira(price)}`, 'Send to auction')}
+        {buttons(`Buy for ${naira(price)}`, pass === 'Skip' ? 'Skip, leave unsold' : 'Send to auction')}
       </Screen>
     );
   }
@@ -59,7 +60,7 @@ export function BuyScreen({ state, seat, send }: Props) {
         <div className="card">Rent is 4 × the dice roll if you own one utility, or 10 × if you own both.</div>
       )}
       <p className="center">You have {naira(me.cash)}. {after}</p>
-      {buttons(`Buy ${naira(price)}`, 'Auction')}
+      {buttons(`Buy ${naira(price)}`, pass)}
     </Screen>
   );
 }

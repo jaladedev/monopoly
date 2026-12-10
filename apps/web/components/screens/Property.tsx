@@ -125,7 +125,7 @@ function DeedPane({ state, seat, send, toast, square, onBuild }: Props & { squar
           <Line label="Mortgage value">{naira(mortgageValue(sq.price!))}</Line>
         </div>
       </div>
-      <p>Owner: {owner.name}.{h.mortgaged ? ' Mortgaged, so it earns no rent.' : sq.kind === 'prop' ? ' Build evenly across the colour set.' : ''}</p>
+      <p>Owner: {owner.name}.{h.mortgaged ? ' Mortgaged, so it earns no rent.' : sq.kind === 'prop' ? (state.rules.buildEvenly === false ? '' : ' Build evenly across the colour set.') : ''}</p>
       <Alert text={toast} />
       <div className="btns spacer">
         {mine && (h.mortgaged
@@ -151,22 +151,27 @@ function BuildPane({ state, seat, send, toast, group }: Props & { group: string 
   const levels = members.map((i) => state.holdings[i]?.houses ?? 0);
   const low = Math.min(...levels); const high = Math.max(...levels);
   const [picked, setPicked] = useState<number | null>(null);
+  const even = state.rules.buildEvenly !== false;
   // Even building: only the lowest streets can take a house, only the highest can give one up.
-  const target = picked !== null && state.holdings[picked]!.houses === low ? picked : members[levels.indexOf(low)]!;
-  const sellFrom = members[levels.lastIndexOf(high)]!;
+  // With the rule off, any street below a hotel can take one and any street with houses can give one up.
+  const canTake = (n: number) => (even ? levels[n] === low : levels[n]! < MAX_HOUSES);
+  const pickedN = picked === null ? -1 : members.indexOf(picked);
+  const takeN = pickedN >= 0 && canTake(pickedN) ? pickedN : members.findIndex((_, n) => canTake(n));
+  const target = members[takeN >= 0 ? takeN : 0]!;
+  const sellFrom = !even && pickedN >= 0 && levels[pickedN]! > 0 ? members[pickedN]! : members[levels.lastIndexOf(high)]!;
   const cost = HOUSE_COST[group]!; const cash = state.players[seat]!.cash;
-  const full = low >= MAX_HOUSES;
+  const full = even ? low >= MAX_HOUSES : takeN < 0;
   const blocked = members.some((i) => state.holdings[i]?.mortgaged);
   const canBuild = ['roll', 'end'].includes(state.phase) && !full && !blocked && cash >= cost;
   return (
     <>
       <h1>Build on {GROUP_NAME[group]}</h1>
-      <p>Build evenly across the set. Max 4 houses, then a hotel.</p>
+      <p>{even ? 'Build evenly across the set. ' : ''}Max 4 houses, then a hotel.</p>
       <div className="card">
         {members.map((i, n) => (
           <div className="row" key={i}>
             <Dot color={squareColor(BOARD[i]!)} />
-            <button className="name" aria-pressed={target === i} disabled={levels[n] !== low} onClick={() => setPicked(i)}>
+            <button className="name" aria-pressed={target === i} disabled={!canTake(n)} onClick={() => setPicked(i)}>
               <b>{BOARD[i]!.name}</b><small className="sub">{levelText(levels[n]!)} · {naira(cost)} each</small>
             </button>
             <span className="level">{levels[n] === MAX_HOUSES ? 'H' : levels[n]}</span>

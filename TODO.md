@@ -19,7 +19,8 @@
 - [ ] Translations (Language choice is saved; only English text exists)
 - [x] Screen reader hints: new log lines are read out and the board label lists owners, houses and cash
 - [ ] Data saver is saved but not used yet (nothing downloads in offline play; it matters once online rooms exist)
-- [ ] Rules screen is read-only: turn timer, auction-on-decline and build-evenly are not engine options
+- [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)
+- [ ] Turn timer is still not an option (the browser has only the trade and auction timers)
 - [ ] Host, join, lobby, online rooms, chat, reconnect and profile screens
 
 ## Room server

@@ -504,3 +504,36 @@ describe('compulsory jail fee', () => {
     expect(after.players[0]!.bankrupt).toBe(true);
   });
 });
+
+describe('house rules', () => {
+  it('leaves a declined square unsold when auctions are off', () => {
+    for (let seed = 1; seed < 500; seed++) {
+      const s = reduce(createGame(['A', 'B', 'C'], seed, { auctionOnDecline: false }), { type: 'ROLL' });
+      if (s.phase !== 'buy') continue;
+      const after = reduce(s, { type: 'DECLINE' });
+      expect(after.phase).toBe('end');
+      expect(after.auction).toBeNull();
+      expect(after.holdings[s.players[0]!.pos]).toBeUndefined();
+      return;
+    }
+    throw new Error('no seed');
+  });
+
+  it('still auctions by default', () => {
+    for (let seed = 1; seed < 500; seed++) {
+      const s = reduce(createGame(['A', 'B', 'C'], seed), { type: 'ROLL' });
+      if (s.phase === 'buy') { expect(reduce(s, { type: 'DECLINE' }).phase).toBe('auction'); return; }
+    }
+    throw new Error('no seed');
+  });
+
+  it('allows uneven building only when the rule is off', () => {
+    const even = createGame(['A', 'B'], 1); const loose = createGame(['A', 'B'], 1, { buildEvenly: false });
+    const set = BOARD.filter((b) => b.group === BOARD[1]!.group).map((b) => b.i);
+    for (const s of [even, loose]) set.forEach((i) => { s.holdings[i] = { owner: 0, houses: 0, mortgaged: false }; });
+    const a = reduce(even, { type: 'BUILD', square: set[0]! });
+    const b = reduce(loose, { type: 'BUILD', square: set[0]! });
+    expect(() => reduce(a, { type: 'BUILD', square: set[0]! })).toThrow(/evenly/);
+    expect(reduce(b, { type: 'BUILD', square: set[0]! }).holdings[set[0]!]!.houses).toBe(2);
+  });
+});

@@ -184,10 +184,12 @@ describe('tutorial, rules and bot picker', () => {
   });
 
   it('Rules shows this game’s jackpot setting and engine figures', () => {
-    const s = humans(); s.state.rules.jackpot = true;
+    const s = humans(); s.state.rules.jackpot = true; s.state.rules.auctionOnDecline = false;
     window.localStorage.setItem(SKEY, JSON.stringify(s));
     render(<RulesPage />);
-    expect(screen.getByText('On')).toBeTruthy();
+    expect(screen.getByText('Free Parking jackpot').parentElement!.textContent).toContain('On');
+    expect(screen.getByText('Auction when a player declines').parentElement!.textContent).toContain('Off');
+    expect(screen.getByText('Build evenly across a set').parentElement!.textContent).toContain('On');
     expect(screen.getByText(/Pay ₦50/)).toBeTruthy();
   });
 

@@ -28,6 +28,8 @@ export default function Setup() {
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULTS);
   const [cash, setCash] = useState(1500);
   const [jackpot, setJackpot] = useState(false);
+  const [auctionOnDecline, setAuction] = useState(true);
+  const [buildEvenly, setEvenly] = useState(true);
   const [picking, setPicking] = useState<number | null>(null); // seat whose bot level is being chosen
   const [level, setLevel] = useState<BotLevel>('balanced');
 
@@ -58,7 +60,7 @@ export default function Setup() {
       return { ...s, name: k > 1 ? `${base} ${k}` : base };
     });
     const seed = Math.floor(Math.random() * 2 ** 31);
-    const state = createGame(cleaned.map((s) => s.name), seed, { startCash: cash, jackpot });
+    const state = createGame(cleaned.map((s) => s.name), seed, { startCash: cash, jackpot, auctionOnDecline, buildEvenly });
     saveSession({ seats: cleaned, state });
     router.push('/play');
   };
@@ -118,6 +120,14 @@ export default function Setup() {
         <div className="row" style={{ marginTop: 8, borderBottom: 0, paddingBottom: 0 }}>
           <span style={{ flex: 1, fontSize: 15 }}>Free Parking jackpot</span>
           <button className="toggle" role="switch" aria-checked={jackpot} aria-label="Free Parking jackpot" onClick={() => setJackpot(!jackpot)} />
+        </div>
+        <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+          <span style={{ flex: 1, fontSize: 15 }}>Auction when a player declines</span>
+          <button className="toggle" role="switch" aria-checked={auctionOnDecline} aria-label="Auction when a player declines" onClick={() => setAuction(!auctionOnDecline)} />
+        </div>
+        <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+          <span style={{ flex: 1, fontSize: 15 }}>Build evenly across a set</span>
+          <button className="toggle" role="switch" aria-checked={buildEvenly} aria-label="Build evenly across a set" onClick={() => setEvenly(!buildEvenly)} />
         </div>
       </div>
 

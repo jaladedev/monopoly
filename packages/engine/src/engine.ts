@@ -19,7 +19,7 @@ export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 const cur = (s: GameState): Player => s.players[s.turn]!;
 
-export interface GameOptions { startCash?: number; jackpot?: boolean }
+export interface GameOptions { startCash?: number; jackpot?: boolean; auctionOnDecline?: boolean; buildEvenly?: boolean }
 
 export function createGame(names: string[], seed: number, opts: GameOptions = {}): GameState {
   if (names.length < 2 || names.length > 6) throw new Error('2 to 6 players');
@@ -31,7 +31,7 @@ export function createGame(names: string[], seed: number, opts: GameOptions = {}
     players: names.map((name, n) => ({ id: `p${n}`, name, cash: opts.startCash ?? 1500, pos: 0, inJail: false, jailTurns: 0, bankrupt: false, jailCards: [] })),
     holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
     rng, round: 1, log: [], winner: null, auction: null, debt: null, trade: null, lastProposalRound: names.map(() => 0),
-    rules: { jackpot: opts.jackpot ?? false }, jackpot: 0,
+    rules: { jackpot: opts.jackpot ?? false, auctionOnDecline: opts.auctionOnDecline ?? true, buildEvenly: opts.buildEvenly ?? true }, jackpot: 0,
     decks: { owambe: { draw: owambe, discard: [] }, goslow: { draw: goslow, discard: [] } }, lastCard: null,
   };
 }
@@ -376,6 +376,7 @@ export function reduce(prev: GameState, action: Action): GameState {
     case 'DECLINE': {
       assertPhase(s, 'buy');
       s.log.push(`${p.name} declined ${BOARD[p.pos]!.name}`);
+      if (s.rules.auctionOnDecline === false) { s.phase = 'end'; s.log.push(`${BOARD[p.pos]!.name} stays unsold`); return s; }
       startAuction(s, p.pos);
       return s;
     }
@@ -465,7 +466,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       if (!hasFullSet(s, s.turn, sq.group!)) throw new Error('You need the whole colour set');
       if (groupMembers(sq.group!).some((i) => s.holdings[i]!.mortgaged)) throw new Error('Unmortgage the set first');
       if (h.houses >= MAX_HOUSES) throw new Error('Already a hotel');
-      if (h.houses > Math.min(...groupHouses(s, sq.group!))) throw new Error('Build evenly across the set');
+      if (s.rules.buildEvenly !== false && h.houses > Math.min(...groupHouses(s, sq.group!))) throw new Error('Build evenly across the set');
       const cost = HOUSE_COST[sq.group!]!;
       if (p.cash < cost) throw new Error('Not enough cash');
       p.cash -= cost; h.houses++;
@@ -476,7 +477,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       assertPhase(s, ...manage);
       const h = ownedHolding(s, action.square); const sq = BOARD[action.square]!;
       if (h.houses === 0) throw new Error('No houses here');
-      if (h.houses < Math.max(...groupHouses(s, sq.group!))) throw new Error('Sell evenly across the set');
+      if (s.rules.buildEvenly !== false && h.houses < Math.max(...groupHouses(s, sq.group!))) throw new Error('Sell evenly across the set');
       h.houses--; p.cash += Math.floor(HOUSE_COST[sq.group!]! / 2);
       s.log.push(`${p.name} sold a house on ${sq.name}`);
       return s;
