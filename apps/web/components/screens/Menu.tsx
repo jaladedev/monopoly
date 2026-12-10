@@ -42,7 +42,8 @@ export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, o
 }
 
 export function LogScreen({ state, colors, onBack }: { state: GameState; colors: string[]; onBack: () => void }) {
-  const lines = [...state.log].reverse();
+  const lines = [...state.log].reverse().filter((l) => l !== ''); // Data saver leaves older lines blank
+  const skipped = state.log.length - lines.length;
   return (
     <main className="screen dark" style={{ paddingTop: 44 }} aria-label="Game log">
       <h1>Game log</h1>
@@ -59,6 +60,7 @@ export function LogScreen({ state, colors, onBack }: { state: GameState; colors:
           );
         })}
       </div>
+      {skipped > 0 && <p style={{ fontSize: 12 }}>{skipped} older lines were not downloaded (Data saver).</p>}
       <button className="btn orange" onClick={onBack}>Back to game</button>
     </main>
   );

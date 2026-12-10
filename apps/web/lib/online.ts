@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadSettings } from './settings';
+import { restoreLog } from '@lagos/engine';
 import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
 
 /** Where the rooms Worker lives. Set NEXT_PUBLIC_ROOMS_URL in production (wss://…workers.dev). */
@@ -111,7 +113,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
       wsRef.current = ws;
       ws.onopen = () => {
         retry = 0;
-        const hello: ClientMsg = { t: 'hello', name, color: color.current, token: loadToken(code), create: create.current, public: opts.listed === true };
+        const hello: ClientMsg = { t: 'hello', name, color: color.current, token: loadToken(code), create: create.current, public: opts.listed === true, saver: loadSettings().dataSaver };
         ws.send(JSON.stringify(hello));
       };
       ws.onmessage = (ev) => {
@@ -120,7 +122,10 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
         switch (m.t) {
           case 'welcome': saveToken(code, m.token); meRef.current = m.id; create.current = false; setMe(m.id); setLink('open'); break;
           case 'lobby': setLobby(m.lobby); setProblem(null); break;
-          case 'state': setGame({ state: m.state, seats: m.seats, hostId: m.hostId }); setProblem(null); break;
+          case 'state':
+            // Data saver: the room sent only the newest log lines, so the older ones come from what this phone already has.
+            setGame((g) => ({ state: m.logFrom === undefined ? m.state : { ...m.state, log: restoreLog(g?.state.log, m.state.log, m.logFrom) }, seats: m.seats, hostId: m.hostId }));
+            setProblem(null); break;
           case 'chats': setChat(m.list); break;
           case 'chat': setChat((c) => [...c, m.msg].slice(-30)); break;
           case 'host': if (m.id === meRef.current) setHostNotice(m.name); break;

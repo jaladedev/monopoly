@@ -18,7 +18,7 @@
 - [x] Sound effects (synthesised in the browser with Web Audio, no files; the Sound toggle turns them off)
 - [ ] Translations (Language choice is saved; only English text exists)
 - [x] Screen reader hints: new log lines are read out and the board label lists owners, houses and cash
-- [ ] Data saver is saved but not used yet (nothing downloads in offline play; it matters once online rooms exist)
+- [x] Data saver (online only; offline play downloads nothing): the room sends only the newest 40 log lines with each update, and the room list refreshes every 30 s instead of 5 (neither polls while the tab is hidden). Applies the next time you join a room (`npm run e2e:saver -w @lagos/rooms`)
 - [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)
 - [x] Turn timer option: "Time per move" (Off, 30, 60 or 90 s) in Setup and the online lobby; when it runs out the cautious move is played (browser clock; the auction and trade clocks are separate)
 - [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
@@ -32,7 +32,7 @@
 - [x] Leave room mid-game: Resign and leave on the pause menu (engine `resign`, room message `resign`)
 
 ## Room server
-- [ ] One bot move per alarm so the UI can animate
+- [x] One bot move per alarm, 800 ms apart, so the UI can animate (`BOT_STEP_MS` overrides it; `npm run e2e:bots -w @lagos/rooms`)
 - [x] Trade expiry (60 s), auction bid (12 s) and time-per-move clocks on the server (alarm; `npm run e2e:clocks -w @lagos/rooms`)
 - [x] Seat tokens: random per player, never sent to other players (not signed; tie to Supabase auth later)
 - [x] Idle rooms: state is deleted 24 hours after the last person disconnects (alarm; `npm run e2e:idle`)

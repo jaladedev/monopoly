@@ -1,11 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CHAT_GAP_MS, CHAT_KEEP, IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, isQuickChat, join, listing, nextDeadline, openRooms, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
-import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
+import { CHAT_GAP_MS, CHAT_KEEP, IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, isQuickChat, join, listing, nextDeadline, openRooms, playBots, waitingFor, botAction, recordActivity, recordMiss, reduce, resign, setReady, slimState, takeBack, takeover, toPublic } from '@lagos/engine';
+import type { Action, BotLevel, ChatMsg, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
 
-interface Env { ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
+interface Env { ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string; /** Test override for the pause between bot moves (ms). */ BOT_STEP_MS?: string }
 
 const CODE = /^\/room\/([A-Z0-9]{6})$/;
 const MAX_MESSAGE = 4000;
+/** Pause before each bot move, so clients can animate one move at a time. */
+const BOT_STEP_MS = 800;
 
 /** Front Worker: routing only. Keep CPU use tiny (free plan allows 10 ms per request). */
 export default {
@@ -64,7 +66,7 @@ function cleanOptions(o: GameOptions | undefined): GameOptions {
  * room costs nothing. Do NOT use setInterval here; use alarms for turn timers (and to auto-send CANCEL_TRADE after 60 s on behalf of the proposer).
  *
  * Stored: `lobby` (members, tokens, host), `seatIds` (member id per engine seat, fixed at start), `state` (engine state).
- * A socket's attachment is `{ id }`, the member id it joined as. Tokens are random and only ever sent to their owner.
+ * A socket's attachment is `{ id, saver }`: the member id it joined as, and whether it asked for Data saver updates. Tokens are random and only ever sent to their owner.
  */
 export class Room extends DurableObject<Env> {
   private code = '';
@@ -97,12 +99,44 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  /** Tell everyone where things stand: the lobby before the start, the game after. */
-  /** Bots play any seat they hold until a human has to act. */
-  private async drive(l: LobbyData, state: GameState): Promise<GameState> {
+  /**
+   * Bots move one action per alarm (see botDeadline and playBotStep), never in a burst, so the UI can show each move.
+   * The bot level of the seat the game is waiting on, or null when a human (or nobody) has to act.
+   */
+  private async botToAct(l: LobbyData, state: GameState): Promise<{ seat: number; level: BotLevel } | null> {
+    if (state.phase === 'over') return null;
     const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
-    const bots = botSeats(l, seatIds);
-    return Object.keys(bots).length ? playBots(state, bots).state : state;
+    const seat = waitingFor(state);
+    const level = botSeats(l, seatIds)[seat];
+    return level === undefined || !botAction(state, seat, level) ? null : { seat, level };
+  }
+
+  private botStepMs = (): number => Number(this.env.BOT_STEP_MS) || BOT_STEP_MS;
+
+  /**
+   * When the next bot move is due. Kept in storage under the move it belongs to, so rescheduling for another
+   * reason (a chat, someone disconnecting) does not push the move back.
+   */
+  private async botDeadline(l: LobbyData): Promise<number | null> {
+    const state = await this.ctx.storage.get<GameState>('state');
+    const who = state ? await this.botToAct(l, state) : null;
+    if (!state || !who) { await this.ctx.storage.delete('botAt'); return null; }
+    const key = `${state.log.length}:${who.seat}:${state.phase}`;
+    const cur = await this.ctx.storage.get<{ key: string; at: number }>('botAt');
+    if (cur?.key === key) return cur.at;
+    const at = Date.now() + this.botStepMs();
+    await this.ctx.storage.put('botAt', { key, at });
+    return at;
+  }
+
+  /** A bot move is due: play exactly one. */
+  private async playBotStep(l: LobbyData): Promise<void> {
+    const at = await this.ctx.storage.get<{ key: string; at: number }>('botAt');
+    if (!at || at.at > Date.now()) return;
+    const state = await this.ctx.storage.get<GameState>('state');
+    const who = state ? await this.botToAct(l, state) : null;
+    if (state && who) await this.ctx.storage.put('state', playBots(state, { [who.seat]: who.level }, 1).state);
+    await this.ctx.storage.delete('botAt');
   }
 
   /** One alarm, set for the next seat hold that runs out. */
@@ -137,7 +171,7 @@ export class Room extends DurableObject<Env> {
   private async schedule(l: LobbyData, closing?: WebSocket): Promise<void> {
     const open = this.ctx.getWebSockets().filter((s) => s !== closing).length;
     const last = (await this.ctx.storage.get<number>('lastActive')) ?? Date.now();
-    const d = earliest(nextDeadline(l), open === 0 ? last + this.idleMs() : null, await this.gameDeadline());
+    const d = earliest(nextDeadline(l), open === 0 ? last + this.idleMs() : null, await this.gameDeadline(), await this.botDeadline(l));
     if (d === null) await this.ctx.storage.deleteAlarm(); else await this.ctx.storage.setAlarm(Math.max(d, Date.now() + 1));
   }
 
@@ -149,12 +183,9 @@ export class Room extends DurableObject<Env> {
       return;
     }
     const l = await this.lobby();
-    if (expire(l, Date.now()).length) {
-      const state = await this.ctx.storage.get<GameState>('state');
-      if (state) await this.ctx.storage.put('state', await this.drive(l, state));
-      await this.ctx.storage.put('lobby', l);
-    }
+    if (expire(l, Date.now()).length) await this.ctx.storage.put('lobby', l); // seats handed to bots move on their own alarms
     await this.playDue(l);
+    await this.playBotStep(l);
     await this.schedule(l);
     await this.broadcast(l);
   }
@@ -177,7 +208,7 @@ export class Room extends DurableObject<Env> {
         }
         await this.ctx.storage.put('lobby', l);
       }
-      await this.ctx.storage.put('state', await this.drive(l, next));
+      await this.ctx.storage.put('state', next);
     }
     await this.ctx.storage.delete('due');
   }
@@ -199,7 +230,15 @@ export class Room extends DurableObject<Env> {
     if (!l.started) { this.everyone({ t: 'lobby', lobby: toPublic(l, this.code) }); return; }
     const state = await this.ctx.storage.get<GameState>('state');
     const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
-    if (state) this.everyone({ t: 'state', state, seats: this.seatsOf(l, seatIds), hostId: l.hostId });
+    if (!state) return;
+    // Data saver sockets get the newest log lines only (built once, shared by every saver socket).
+    const seats = this.seatsOf(l, seatIds);
+    const full = JSON.stringify({ t: 'state', state, seats, hostId: l.hostId } satisfies ServerMsg);
+    let slim: string | undefined;
+    for (const ws of this.ctx.getWebSockets()) {
+      const saver = (ws.deserializeAttachment() as { saver?: boolean } | null)?.saver === true;
+      try { ws.send(saver ? (slim ??= JSON.stringify({ t: 'state', ...slimState(state), seats, hostId: l.hostId } satisfies ServerMsg)) : full); } catch { /* socket already gone */ }
+    }
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -236,10 +275,9 @@ export class Room extends DurableObject<Env> {
           this.send(ws, { t: 'error', code: 'not_your_turn', message: 'Not your turn' });
           return;
         }
-        // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
         recordActivity(l, id);
         await this.ctx.storage.put('lobby', l);
-        await this.ctx.storage.put('state', await this.drive(l, reduce(state, action)));
+        await this.ctx.storage.put('state', reduce(state, action));
         await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'resign') {
@@ -247,7 +285,7 @@ export class Room extends DurableObject<Env> {
         const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
         const seat = seatIds.indexOf(id);
         if (!state || seat < 0) throw new LobbyError('started', 'The game has not started.');
-        await this.ctx.storage.put('state', await this.drive(l, resign(state, seat)));
+        await this.ctx.storage.put('state', resign(state, seat));
         await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'chat') {
@@ -268,8 +306,6 @@ export class Room extends DurableObject<Env> {
         await this.broadcast(l);
       } else if (msg.t === 'bot') {
         takeover(l, id, msg.id);
-        const state = await this.ctx.storage.get<GameState>('state');
-        if (state) await this.ctx.storage.put('state', await this.drive(l, state));
         await this.ctx.storage.put('lobby', l);
         await this.schedule(l);
         await this.broadcast(l);
@@ -294,7 +330,7 @@ export class Room extends DurableObject<Env> {
       throw e;
     }
     if (l.members.length === 1 && msg.create === true) l.public = msg.public === true; // the room maker decides
-    ws.serializeAttachment({ id: member.id });
+    ws.serializeAttachment({ id: member.id, saver: msg.saver === true });
     await this.ctx.storage.put('lobby', l);
     await this.schedule(l);
     this.send(ws, { t: 'welcome', id: member.id, token: member.token });

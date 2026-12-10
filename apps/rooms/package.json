@@ -2,7 +2,7 @@
   "name": "@lagos/rooms",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "typecheck": "tsc -p tsconfig.json", "e2e": "node scripts/e2e.mjs", "e2e:idle": "node scripts/idle.mjs", "e2e:clocks": "node scripts/clocks.mjs", "e2e:missed": "node scripts/missed.mjs", "e2e:away": "node scripts/away.mjs", "e2e:list": "node scripts/list.mjs", "e2e:chat": "node scripts/chat.mjs" },
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "typecheck": "tsc -p tsconfig.json", "e2e": "node scripts/e2e.mjs", "e2e:idle": "node scripts/idle.mjs", "e2e:clocks": "node scripts/clocks.mjs", "e2e:missed": "node scripts/missed.mjs", "e2e:away": "node scripts/away.mjs", "e2e:list": "node scripts/list.mjs", "e2e:chat": "node scripts/chat.mjs", "e2e:bots": "node scripts/bots.mjs", "e2e:saver": "node scripts/saver.mjs" },
   "dependencies": { "@lagos/engine": "*" },
   "devDependencies": { "wrangler": "^3.90.0", "@cloudflare/workers-types": "^4.20241112.0" }
 }

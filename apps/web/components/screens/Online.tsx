@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { GameOptions, PublicLobby, PublicRoom } from '@lagos/engine';
 import { naira } from '@/lib/geo';
+import { loadSettings } from '@/lib/settings';
 import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
 import { CODE_LENGTH, cleanCode, codeFromScan, fetchPublicRooms, isCode, joinLink, loadName, makeCode, saveName } from '@/lib/online';
 import type { RoomError } from '@/lib/online';
@@ -114,14 +115,14 @@ function Scanner({ onCode }: { onCode: (code: string) => void }) {
   );
 }
 
-/** Open public rooms, refreshed every few seconds while the screen is up. Shows nothing at all when there are none. */
+/** Open public rooms, refreshed every few seconds while the screen is up (every 30 s with Data saver; never while the tab is hidden). Shows nothing at all when there are none. */
 export function PublicRooms({ onJoin }: { onJoin: (code: string) => void }) {
   const [rooms, setRooms] = useState<PublicRoom[] | null>(null);
   useEffect(() => {
     const ctl = new AbortController();
-    const load = () => { void fetchPublicRooms(ctl.signal).then((r) => { if (!ctl.signal.aborted) setRooms(r); }); };
+    const load = () => { if (document.hidden) return; void fetchPublicRooms(ctl.signal).then((r) => { if (!ctl.signal.aborted) setRooms(r); }); };
     load();
-    const t = setInterval(load, 5000);
+    const t = setInterval(load, loadSettings().dataSaver ? 30000 : 5000);
     return () => { ctl.abort(); clearInterval(t); };
   }, []);
   if (!rooms || rooms.length === 0) return null;

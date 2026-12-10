@@ -75,7 +75,8 @@ const turnBefore = s1.state.log.length;
 p2.send({ t: 'bot', id: h.id }); await wait(500);
 const s2 = last(p2, 'state');
 ok(s2.seats[0].bot === true && s2.seats[0].holdLeft === null, 'seat now bot-controlled');
-ok(s2.state.log.length > turnBefore, 'bot played the offline player\'s turn');
+await wait(1200); // bots move one action per alarm (about 800 ms apart)
+ok(last(p2, 'state').state.log.length > turnBefore, 'bot played the offline player\'s turn');
 const h2 = await client2('h2'); h2.send({ t: 'hello', name: 'x', token: h.token }); await wait(300);
 ok(last(h2, 'state')?.seats[0].bot === false && last(h2, 'state')?.seats[0].connected === true, 'returning player takes the seat back from the bot');
 process.exit(process.exitCode ?? 0);

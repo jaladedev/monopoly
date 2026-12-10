@@ -96,7 +96,7 @@ export function AccessPage() {
         <Switch label="Reduce motion" note="Dice and tokens jump instead of moving" on={s.reduceMotion} onChange={(v) => set({ reduceMotion: v })} />
         <Switch label="Screen reader hints" on={s.readerHints} onChange={(v) => set({ readerHints: v })} />
         <Switch label="Haptics" note="Short buzz when dice land" on={s.haptics} onChange={(v) => set({ haptics: v })} />
-        <Switch label="Data saver" note="Used by online play, when it arrives" on={s.dataSaver} onChange={(v) => set({ dataSaver: v })} />
+        <Switch label="Data saver" note="Online play: smaller game updates and a slower room list. Applies the next time you join a room" on={s.dataSaver} onChange={(v) => set({ dataSaver: v })} />
       </div>
     </Shell>
   );

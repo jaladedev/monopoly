@@ -6,5 +6,6 @@ export type { GameOptions } from './engine';
 export * from './bots';
 export * from './timers';
 export * from './chat';
+export * from './saver';
 export * from './lobby';
 export type * from './protocol';
