@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { actingPlayer, createGame, reduce } from '@lagos/engine';
+import { canAct, createGame, reduce } from '@lagos/engine';
 import type { Action, GameState } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room> }
@@ -16,7 +16,7 @@ export default {
 
 /**
  * One Durable Object per room. Uses the WebSocket Hibernation API (acceptWebSocket) so an idle
- * room costs nothing. Do NOT use setInterval here; use alarms for turn timers.
+ * room costs nothing. Do NOT use setInterval here; use alarms for turn timers (and to auto-send CANCEL_TRADE after 60 s on behalf of the proposer).
  */
 export class Room extends DurableObject<Env> {
   private async load(): Promise<GameState | null> {
@@ -48,7 +48,7 @@ export class Room extends DurableObject<Env> {
         state = createGame(msg.names, seed);
       } else if (msg.t === 'act' && state) {
         const seat = (ws.deserializeAttachment() as { seat?: number } | null)?.seat;
-        if (seat !== actingPlayer(state)) throw new Error('Not your turn');
+        if (seat === undefined || !canAct(state, seat, msg.action)) throw new Error('Not your turn');
         state = reduce(state, msg.action);
       } else return;
       await this.ctx.storage.put('state', state);

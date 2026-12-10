@@ -2,7 +2,7 @@ import { BOARD, GO_SALARY, GOTOJAIL_INDEX, HOUSE_COST, JAIL_FEE, JAIL_INDEX, MAX
 import { CARD_BY_ID, deckIds } from './cards';
 import type { Card, DeckName } from './cards';
 import { nextRandom, rollDie } from './rng';
-import type { Action, GameState, Phase, Player } from './types';
+import type { Action, GameState, Phase, Player, Trade, TradeSide } from './types';
 
 function shuffle<T>(items: T[], rng: number): [T[], number] {
   const a = items.slice();
@@ -30,7 +30,7 @@ export function createGame(names: string[], seed: number, opts: GameOptions = {}
   return {
     players: names.map((name, n) => ({ id: `p${n}`, name, cash: opts.startCash ?? 1500, pos: 0, inJail: false, jailTurns: 0, bankrupt: false, jailCards: [] })),
     holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
-    rng, round: 1, log: [], winner: null, auction: null, debt: null,
+    rng, round: 1, log: [], winner: null, auction: null, debt: null, trade: null,
     rules: { jackpot: opts.jackpot ?? false }, jackpot: 0,
     decks: { owambe: { draw: owambe, discard: [] }, goslow: { draw: goslow, discard: [] } }, lastCard: null,
   };
@@ -39,6 +39,19 @@ export function createGame(names: string[], seed: number, opts: GameOptions = {}
 /** Whose input the game is waiting for. The server must check the socket's seat against this. */
 export function actingPlayer(s: GameState): number {
   return s.phase === 'auction' && s.auction ? s.auction.toAct : s.turn;
+}
+
+/**
+ * Whether `seat` may send `action` right now. Trades are the one case where two seats are involved:
+ * only the invited player can accept or reject, and only the proposer can cancel.
+ */
+export function canAct(s: GameState, seat: number, action: Action): boolean {
+  if (s.phase === 'trade' && s.trade) {
+    if (action.type === 'ACCEPT_TRADE' || action.type === 'REJECT_TRADE') return seat === s.trade.to;
+    if (action.type === 'CANCEL_TRADE') return seat === s.trade.from;
+    return false;
+  }
+  return seat === actingPlayer(s);
 }
 
 const groupOf = (sq: number): string | undefined => BOARD[sq]!.group;
@@ -256,6 +269,29 @@ function groupHouses(s: GameState, group: string): number[] {
   return groupMembers(group).map((i) => s.holdings[i]?.houses ?? 0);
 }
 
+/* ---------- trades ---------- */
+
+function validateSide(s: GameState, who: number, side: TradeSide): void {
+  if (!Number.isInteger(side.cash) || side.cash < 0) throw new Error('Cash must be a whole number of naira');
+  if (side.cash > s.players[who]!.cash) throw new Error(`${s.players[who]!.name} does not have that much cash`);
+  if (side.jailCards < 0 || side.jailCards > s.players[who]!.jailCards.length) throw new Error('Not enough Get out of jail free cards');
+  for (const sq of new Set(side.squares)) {
+    const h = s.holdings[sq];
+    if (!h || h.owner !== who) throw new Error(`${s.players[who]!.name} does not own ${BOARD[sq]?.name ?? 'that square'}`);
+    const g = BOARD[sq]!.group;
+    if (g && groupHouses(s, g).some((n) => n > 0)) throw new Error('Sell the houses in that colour set before trading it');
+  }
+  if (new Set(side.squares).size !== side.squares.length) throw new Error('Duplicate property in offer');
+}
+
+const sideEmpty = (x: TradeSide): boolean => x.cash === 0 && x.squares.length === 0 && x.jailCards === 0;
+
+function moveSide(s: GameState, from: number, to: number, side: TradeSide): void {
+  s.players[from]!.cash -= side.cash; s.players[to]!.cash += side.cash;
+  for (const sq of side.squares) s.holdings[sq] = { ...s.holdings[sq]!, owner: to, houses: 0 }; // mortgage status travels with the property
+  s.players[to]!.jailCards.push(...s.players[from]!.jailCards.splice(0, side.jailCards));
+}
+
 /** Pure reducer. Throws on illegal actions; the server should catch and reject the intent. */
 export function reduce(prev: GameState, action: Action): GameState {
   const s = clone(prev);
@@ -374,6 +410,33 @@ export function reduce(prev: GameState, action: Action): GameState {
       if (h.houses < Math.max(...groupHouses(s, sq.group!))) throw new Error('Sell evenly across the set');
       h.houses--; p.cash += Math.floor(HOUSE_COST[sq.group!]! / 2);
       s.log.push(`${p.name} sold a house on ${sq.name}`);
+      return s;
+    }
+    case 'PROPOSE_TRADE': {
+      assertPhase(s, 'roll', 'end');
+      const { to, give, get } = action;
+      if (!Number.isInteger(to) || !s.players[to] || to === s.turn || s.players[to]!.bankrupt) throw new Error('Pick another active player');
+      if (sideEmpty(give) && sideEmpty(get)) throw new Error('The offer is empty');
+      validateSide(s, s.turn, give); validateSide(s, to, get);
+      s.trade = { from: s.turn, to, give, get, resume: s.phase as 'roll' | 'end' };
+      s.phase = 'trade';
+      s.log.push(`${p.name} offers a trade to ${s.players[to]!.name}`);
+      return s;
+    }
+    case 'ACCEPT_TRADE': {
+      assertPhase(s, 'trade');
+      const t = s.trade as Trade;
+      validateSide(s, t.from, t.give); validateSide(s, t.to, t.get); // nothing can change while pending, but never trust that
+      moveSide(s, t.from, t.to, t.give); moveSide(s, t.to, t.from, t.get);
+      s.log.push(`${s.players[t.to]!.name} accepted the trade with ${s.players[t.from]!.name}`);
+      s.trade = null; s.phase = t.resume;
+      return s;
+    }
+    case 'REJECT_TRADE': case 'CANCEL_TRADE': {
+      assertPhase(s, 'trade');
+      const t = s.trade as Trade;
+      s.log.push(action.type === 'REJECT_TRADE' ? `${s.players[t.to]!.name} declined the trade` : `${s.players[t.from]!.name} cancelled the trade`);
+      s.trade = null; s.phase = t.resume;
       return s;
     }
     case 'PAY_DEBT': {

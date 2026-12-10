@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, clone, createGame, reduce, rentFor } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -319,5 +319,73 @@ describe('Free Parking jackpot', () => {
     const { after } = landOn(s, 20, 14);
     expect(after.jackpot).toBe(0);
     expect(after.players[0]!.cash).toBe(1840);
+  });
+});
+
+describe('trades', () => {
+  const none = { cash: 0, squares: [] as number[], jailCards: 0 };
+  const side = (o: Partial<typeof none>) => ({ ...none, ...o });
+
+  it('swaps properties and cash when accepted, then returns to the turn', () => {
+    const s = base(); give(s, 0, 13); give(s, 1, 11);
+    let t = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 150, squares: [13] }), get: side({ squares: [11] }) });
+    expect(t.phase).toBe('trade');
+    expect(canAct(t, 1, { type: 'ACCEPT_TRADE' })).toBe(true);
+    expect(canAct(t, 0, { type: 'ACCEPT_TRADE' })).toBe(false);
+    expect(canAct(t, 0, { type: 'CANCEL_TRADE' })).toBe(true);
+    t = reduce(t, { type: 'ACCEPT_TRADE' });
+    expect(t.phase).toBe('roll');
+    expect(t.holdings[13]!.owner).toBe(1);
+    expect(t.holdings[11]!.owner).toBe(0);
+    expect(t.players[0]!.cash).toBe(1350);
+    expect(t.players[1]!.cash).toBe(1650);
+  });
+
+  it('is blocked while pending and restored on reject or cancel', () => {
+    const s = base(); give(s, 0, 13);
+    const t = reduce(s, { type: 'PROPOSE_TRADE', to: 2, give: side({ squares: [13] }), get: side({ cash: 100 }) });
+    expect(() => reduce(t, { type: 'ROLL' })).toThrow();
+    expect(() => reduce(t, { type: 'MORTGAGE', square: 13 })).toThrow();
+    expect(canAct(t, 2, { type: 'ROLL' })).toBe(false);
+    const r = reduce(t, { type: 'REJECT_TRADE' });
+    expect(r.phase).toBe('roll'); expect(r.holdings[13]!.owner).toBe(0); expect(r.trade).toBeNull();
+    const c = reduce(t, { type: 'CANCEL_TRADE' });
+    expect(c.phase).toBe('roll');
+  });
+
+  it('keeps the end phase when proposed after the roll', () => {
+    const s = base(); s.phase = 'end';
+    const t = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 10 }), get: none });
+    expect(reduce(t, { type: 'REJECT_TRADE' }).phase).toBe('end');
+  });
+
+  it('rejects invalid offers', () => {
+    const s = base(); give(s, 1, 11);
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 0, give: side({ cash: 1 }), get: none })).toThrow();      // self
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: none, get: none })).toThrow(/empty/);
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 9999 }), get: none })).toThrow(/cash/);
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ squares: [11] }), get: none })).toThrow(/own/);
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: none, get: side({ squares: [13] }) })).toThrow(/own/);
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 1.5 }), get: none })).toThrow();
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ jailCards: 1 }), get: none })).toThrow(/jail/);
+  });
+
+  it('will not trade a property from a built-up colour set', () => {
+    const s = base(); give(s, 0, 1, 3); s.holdings[1]!.houses = 1;
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ squares: [3] }), get: side({ cash: 50 }) })).toThrow(/houses/);
+  });
+
+  it('moves Get out of jail free cards and keeps mortgages with the property', () => {
+    const s = applyCard(base(), 'goslow:8'); s.phase = 'roll'; give(s, 0, 5); s.holdings[5]!.mortgaged = true;
+    let t = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ jailCards: 1, squares: [5] }), get: none });
+    t = reduce(t, { type: 'ACCEPT_TRADE' });
+    expect(t.players[0]!.jailCards).toHaveLength(0);
+    expect(t.players[1]!.jailCards).toEqual(['goslow']);
+    expect(t.holdings[5]).toMatchObject({ owner: 1, mortgaged: true });
+  });
+
+  it('cannot be proposed during an auction, debt or purchase decision', () => {
+    const s = base(); s.phase = 'buy';
+    expect(() => reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: side({ cash: 1 }), get: none })).toThrow();
   });
 });

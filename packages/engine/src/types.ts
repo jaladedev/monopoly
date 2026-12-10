@@ -25,7 +25,11 @@ export interface Player {
 
 export interface Holding { owner: number; houses: number; mortgaged: boolean }
 
-export type Phase = 'roll' | 'buy' | 'auction' | 'debt' | 'end' | 'over';
+export type Phase = 'roll' | 'buy' | 'auction' | 'debt' | 'trade' | 'end' | 'over';
+
+/** One side of a trade. */
+export interface TradeSide { cash: number; squares: number[]; jailCards: number }
+export interface Trade { from: number; to: number; give: TradeSide; get: TradeSide; resume: 'roll' | 'end' }
 
 export interface Auction { square: number; high: number; highBidder: number | null; passed: number[]; toAct: number }
 export interface Debt { to: number | null; amount: number; resume: 'roll' | 'end' }
@@ -44,6 +48,7 @@ export interface GameState {
   winner: number | null;
   auction: Auction | null;
   debt: Debt | null;
+  trade: Trade | null;
   rules: { jackpot: boolean };           // Free Parking jackpot: taxes and fines go to the pot
   jackpot: number;
   decks: Record<DeckName, { draw: string[]; discard: string[] }>;
@@ -63,5 +68,9 @@ export type Action =
   | { type: 'SELL_HOUSE'; square: number }
   | { type: 'BID'; amount: number }
   | { type: 'PASS_BID' }
+  | { type: 'PROPOSE_TRADE'; to: number; give: TradeSide; get: TradeSide }
+  | { type: 'ACCEPT_TRADE' }
+  | { type: 'REJECT_TRADE' }
+  | { type: 'CANCEL_TRADE' }
   | { type: 'PAY_DEBT' }
   | { type: 'DECLARE_BANKRUPT' };
