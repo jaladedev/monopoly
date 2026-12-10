@@ -64,6 +64,15 @@ describe('bot decisions', () => {
     expect(botAction(s, 0, 'balanced')).toEqual({ type: 'END_TURN' });
   });
 
+  it('builds past its house cap once it is rich, so games can end', () => {
+    const s = two(); s.phase = 'end'; give(s, 0, 16, 18, 19);
+    for (const i of [16, 18, 19]) s.holdings[i]!.houses = 1;       // cautious cap is 3 houses
+    s.players[0]!.cash = 1500;
+    expect(botAction(s, 0, 'cautious')).toEqual({ type: 'END_TURN' });
+    s.players[0]!.cash = 2500;
+    expect(botAction(s, 0, 'cautious')).toMatchObject({ type: 'BUILD' });
+  });
+
   it('raises cash in a debt by mortgaging, then pays, or declares bankruptcy when nothing is left', () => {
     const s = two(); s.phase = 'debt'; s.debt = { to: 1, amount: 100, resume: 'end' }; give(s, 0, 1);
     s.players[0]!.cash = 10;
@@ -114,8 +123,7 @@ describe('bot-only games', () => {
   const levels: BotLevel[] = ['cautious', 'balanced', 'aggressive', 'balanced'];
 
   it('run to a winner without throwing, across seeds and rule options', () => {
-    // Seed 11 is left out: two rich bots with no colour set can circle forever (a known gap in bot trading).
-    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13]) {
+    for (let seed = 1; seed <= 12; seed++) {
       const s0 = createGame(['A', 'B', 'C', 'D'], seed, { jackpot: seed % 2 === 0 });
       const { state, actions } = playBots(s0, { 0: levels[0]!, 1: levels[1]!, 2: levels[2]!, 3: levels[3]! }, 6000);
       expect(state.phase).toBe('over');

@@ -9,7 +9,7 @@ interface Style {
   buyReserve: number;      // cash to keep after buying a normal property
   bidFactor: number;       // max bid as a multiple of price
   buildReserve: number;    // cash to keep after building
-  houseCap: number;        // most houses the bot will own in total
+  houseCap: number;        // most houses the bot will own in total, until it is rich
   unmortgageReserve: number;
   payJailAbove: number | null; // pay the fee to leave jail when cash is above this (null = always roll)
   tradeThreshold: number;  // accept when value received >= value given * threshold
@@ -20,6 +20,9 @@ const STYLES: Record<BotLevel, Style> = {
   balanced:   { buyReserve: 150, bidFactor: 1.0, buildReserve: 300, houseCap: 10,  unmortgageReserve: 300, payJailAbove: 600,  tradeThreshold: 1.0 },
   aggressive: { buyReserve: 0,   bidFactor: 1.4, buildReserve: 100, houseCap: 100, unmortgageReserve: 200, payJailAbove: 300,  tradeThreshold: 0.9 },
 };
+
+/** Above this much cash a bot ignores its house cap, or rich bots would hoard forever and the game never end. */
+const RICH = 2000;
 
 const BUILD_ORDER = ['orange', 'red', 'pink', 'yellow', 'lblue', 'green', 'blue', 'brown'];
 
@@ -95,7 +98,7 @@ function raiseCash(s: GameState, seat: number): Action | null {
 function tryBuild(s: GameState, seat: number, st: Style): Action | null {
   const me = s.players[seat]!;
   const total = ownedSquares(s, seat).reduce((a, i) => a + s.holdings[i]!.houses, 0);
-  if (total >= st.houseCap) return null;
+  if (total >= st.houseCap && me.cash < RICH) return null;
   for (const g of BUILD_ORDER) {
     const members = groupMembers(g);
     if (!members.every((i) => owner(s, i) === seat && !s.holdings[i]!.mortgaged)) continue;
