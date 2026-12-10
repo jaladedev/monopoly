@@ -1,23 +1,20 @@
 import { BOARD, JAIL_FEE } from '@lagos/engine';
-import type { Action, GameState, TradeSide } from '@lagos/engine';
+import type { Action, GameState } from '@lagos/engine';
 import { naira } from '@/lib/geo';
+import { describeSide, tradePartners } from '@/lib/trade';
 
-const describeSide = (s: TradeSide): string => {
-  const parts: string[] = [];
-  if (s.cash) parts.push(naira(s.cash));
-  for (const sq of s.squares) parts.push(BOARD[sq]!.name);
-  if (s.jailCards) parts.push(`${s.jailCards} Get out of jail card${s.jailCards > 1 ? 's' : ''}`);
-  return parts.join(', ') || 'nothing';
-};
-
-interface Props { state: GameState; seat: number; send: (a: Action) => void; managing: boolean; toggleManage: () => void }
+interface Props { state: GameState; seat: number; send: (a: Action) => void; managing: boolean; toggleManage: () => void; onTrade: () => void }
 
 /** The buttons for whatever the game is waiting on. Only rendered for a human seat. */
-export function Controls({ state, seat, send, managing, toggleManage }: Props) {
+export function Controls({ state, seat, send, managing, toggleManage, onTrade }: Props) {
   const me = state.players[seat]!;
   const owns = Object.values(state.holdings).some((h) => h.owner === seat);
   const manageBtn = owns && (
     <button className="btn ghost" style={{ minHeight: 44 }} aria-expanded={managing} onClick={toggleManage}>{managing ? 'Hide properties' : 'Manage properties'}</button>
+  );
+
+  const tradeBtn = tradePartners(state, seat).length > 0 && (
+    <button className="btn ghost" style={{ minHeight: 44 }} onClick={onTrade}>Propose trade</button>
   );
 
   switch (state.phase) {
@@ -32,6 +29,7 @@ export function Controls({ state, seat, send, managing, toggleManage }: Props) {
           )}
           <button className="btn orange" onClick={() => send({ type: 'ROLL' })}>{me.inJail ? 'Roll for doubles' : 'Roll dice'}</button>
           {manageBtn}
+          {tradeBtn}
         </>
       );
     case 'buy': {
@@ -94,6 +92,7 @@ export function Controls({ state, seat, send, managing, toggleManage }: Props) {
         <>
           <button className="btn orange" onClick={() => send({ type: 'END_TURN' })}>End turn</button>
           {manageBtn}
+          {tradeBtn}
         </>
       );
     default:

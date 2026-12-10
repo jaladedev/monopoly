@@ -54,4 +54,45 @@ describe('pass and play flow', () => {
     expect(s.round >= 4 || s.phase === 'over').toBe(true);
     expect(s.log.some((l) => l.startsWith('Bisi'))).toBe(true); // the bot really played
   });
+
+  const tradeSession = () => {
+    const state = createGame(['Tunde', 'Bisi'], 21);
+    state.holdings[1] = { owner: 0, houses: 0, mortgaged: false };
+    window.localStorage.setItem(KEY, JSON.stringify({ seats: [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Bisi', color: '#D4468B', bot: 'balanced' }], state }));
+  };
+  const offer = () => {
+    render(<Game />);
+    fireEvent.click(screen.getByText('Propose trade'));
+    fireEvent.click(screen.getByLabelText('You give: Mushin'));
+    fireEvent.change(screen.getByLabelText('You get: cash from Bisi'), { target: { value: '300' } });
+    fireEvent.click(screen.getByText('Send offer'));
+  };
+
+  it('a human can offer a trade to a bot and the bot answers it', () => {
+    tradeSession(); offer();
+    expect(read().state.phase).toBe('trade');
+    expect(screen.getByText('Offer sent to Bisi')).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(900); });
+    const s = read().state;
+    expect(s.phase).toBe('roll');
+    expect(s.log.some((l) => /accepted the trade|declined the trade/.test(l))).toBe(true);
+  });
+
+  it('the proposer can cancel while the bot is still thinking', () => {
+    tradeSession(); offer();
+    fireEvent.click(screen.getByText('Cancel offer'));
+    const s = read().state;
+    expect(s.phase).toBe('roll');
+    expect(s.log.at(-1)).toBe('Tunde cancelled the trade');
+  });
+
+  it('shows the engine’s reason when an offer is not allowed', () => {
+    tradeSession();
+    render(<Game />);
+    fireEvent.click(screen.getByText('Propose trade'));
+    fireEvent.change(screen.getByLabelText('You give: cash from Tunde'), { target: { value: '99999' } });
+    fireEvent.click(screen.getByText('Send offer'));
+    expect(screen.getByRole('alert').textContent).toMatch(/does not have that much cash/);
+    expect(read().state.phase).toBe('roll');
+  });
 });

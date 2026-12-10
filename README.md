@@ -38,4 +38,6 @@ Card text lives in `packages/engine/src/cards.ts`; add or change cards there, no
 - `components/Game.tsx`: the Board screen. Runs bots one move every 850 ms, hands the phone between humans, saves after every move.
 - `components/Board.tsx`, `Dice.tsx`, `Controls.tsx`, `Manage.tsx`: the board, dice, per-phase buttons and the properties sheet.
 
-Not built yet: trade proposals from a human, the Card/Jail/Tax screens (the log line shows what happened), settings.
+Trades: a human picks a player, ticks squares, jail cards and cash on both sides, and sends the offer. Bots answer after a short pause, the proposer can cancel, and a human invitee gets Accept and Reject. `components/TradeBuilder.tsx`, `lib/trade.ts`.
+
+Not built yet: the Card/Jail/Tax screens (the log line shows what happened), the 60 second trade timer, settings.

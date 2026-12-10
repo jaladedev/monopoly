@@ -1,0 +1,79 @@
+'use client';
+
+import { useState } from 'react';
+import { BOARD } from '@lagos/engine';
+import type { Action, GameState } from '@lagos/engine';
+import { GROUP_COLOR, naira } from '@/lib/geo';
+import { hasHouses, ownedBy, tradePartners } from '@/lib/trade';
+
+interface Props { state: GameState; seat: number; colors: string[]; send: (a: Action) => void; onClose: () => void }
+
+function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJail }: {
+  title: string; state: GameState; who: number; picked: number[]; toggle: (sq: number) => void;
+  cash: number; setCash: (n: number) => void; jail: number; setJail: (n: number) => void;
+}) {
+  const p = state.players[who]!; const owned = ownedBy(state, who); const name = p.name;
+  return (
+    <fieldset className="pick">
+      <legend>{title}</legend>
+      <label className="cashrow">Cash
+        <input type="number" inputMode="numeric" min={0} max={p.cash} step={10} value={cash || ''} placeholder="0"
+          aria-label={`${title}: cash from ${name}`} onChange={(e) => setCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
+        <small>of {naira(p.cash)}</small>
+      </label>
+      {owned.length === 0 && <p>{name} owns no squares.</p>}
+      {owned.map((i) => {
+        const sq = BOARD[i]!; const blocked = hasHouses(state, i);
+        return (
+          <label key={i} className="own">
+            <input type="checkbox" checked={picked.includes(i)} disabled={blocked} onChange={() => toggle(i)} aria-label={`${title}: ${sq.name}`} />
+            <span className="swatch" style={{ background: sq.group ? GROUP_COLOR[sq.group] : '#14201A' }} aria-hidden="true" />
+            <span className="nm">{sq.name}<small>{blocked ? 'Sell houses in this set first' : state.holdings[i]!.mortgaged ? 'Mortgaged' : naira(sq.price ?? 0)}</small></span>
+          </label>
+        );
+      })}
+      {p.jailCards.length > 0 && (
+        <label className="own">
+          <input type="checkbox" checked={jail > 0} onChange={(e) => setJail(e.target.checked ? 1 : 0)} aria-label={`${title}: Get out of jail free card`} />
+          <span className="nm">Get out of jail free card</span>
+        </label>
+      )}
+    </fieldset>
+  );
+}
+
+export function TradeBuilder({ state, seat, colors, send, onClose }: Props) {
+  const partners = tradePartners(state, seat);
+  const [to, setTo] = useState(partners[0]!);
+  const [giveCash, setGiveCash] = useState(0); const [getCash, setGetCash] = useState(0);
+  const [giveSq, setGiveSq] = useState<number[]>([]); const [getSq, setGetSq] = useState<number[]>([]);
+  const [giveJail, setGiveJail] = useState(0); const [getJail, setGetJail] = useState(0);
+  const flip = (list: number[], sq: number) => (list.includes(sq) ? list.filter((x) => x !== sq) : [...list, sq]);
+
+  const pickPartner = (i: number) => { setTo(i); setGetSq([]); setGetCash(0); setGetJail(0); };
+  const empty = !giveCash && !getCash && !giveSq.length && !getSq.length && !giveJail && !getJail;
+
+  return (
+    <section className="sheet" aria-label="Propose a trade">
+      <h2>Trade with {state.players[to]!.name}</h2>
+      <div className="btns" role="group" aria-label="Trade partner" style={{ flexWrap: 'wrap' }}>
+        {partners.map((i) => (
+          <button key={i} className="chip" style={{ minWidth: 84 }} aria-pressed={to === i} onClick={() => pickPartner(i)}>
+            <span className="dot" style={{ background: colors[i], display: 'inline-block', width: 12, height: 12, borderWidth: 1, verticalAlign: 'middle', marginRight: 6 }} aria-hidden="true" />
+            {state.players[i]!.name}
+          </button>
+        ))}
+      </div>
+      <Picker title="You give" state={state} who={seat} picked={giveSq} toggle={(sq) => setGiveSq(flip(giveSq, sq))} cash={giveCash} setCash={setGiveCash} jail={giveJail} setJail={setGiveJail} />
+      <Picker title="You get" state={state} who={to} picked={getSq} toggle={(sq) => setGetSq(flip(getSq, sq))} cash={getCash} setCash={setGetCash} jail={getJail} setJail={setGetJail} />
+      <div className="btns">
+        <button className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn orange" disabled={empty} onClick={() => send({
+          type: 'PROPOSE_TRADE', to,
+          give: { cash: giveCash, squares: giveSq, jailCards: giveJail },
+          get: { cash: getCash, squares: getSq, jailCards: getJail },
+        })}>Send offer</button>
+      </div>
+    </section>
+  );
+}

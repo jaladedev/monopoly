@@ -8,8 +8,10 @@ import { Board } from './Board';
 import { Controls } from './Controls';
 import { Dice } from './Dice';
 import { Manage } from './Manage';
+import { TradeBuilder } from './TradeBuilder';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
+import { describeSide } from '@/lib/trade';
 import { loadSession, saveSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
 
@@ -22,6 +24,7 @@ export default function Game() {
   const [toast, setToast] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<number | null>(null);
   const [managing, setManaging] = useState(false);
+  const [trading, setTrading] = useState(false);
   const lastHuman = useRef<number | null>(null);
 
   useEffect(() => { const s = loadSession(); ref.current = s; setSession(s); }, []);
@@ -63,7 +66,7 @@ export default function Game() {
     if (!session.seats[seat]?.bot && lastHuman.current !== seat) setHandoff(seat);
   }, [session, handoff]);
 
-  useEffect(() => { if (session && !['roll', 'end', 'debt'].includes(session.state.phase)) setManaging(false); }, [session]);
+  useEffect(() => { if (session && !['roll', 'end', 'debt'].includes(session.state.phase)) { setManaging(false); setTrading(false); } }, [session]);
 
   if (session === undefined) return <main className="screen dark" aria-busy="true" />;
   if (session === null) {
@@ -149,10 +152,16 @@ export default function Game() {
       </div>
       {toast && <div className="toast" role="alert">{toast}</div>}
 
-      {botActing
+      {botActing && state.phase === 'trade' && state.trade && !seats[state.trade.from]?.bot ? (
+        <>
+          <div className="msg"><span className="new">Offer sent to {acting.name}</span><span className="old">You give: {describeSide(state.trade.give)}. You get: {describeSide(state.trade.get)}.</span></div>
+          <button className="btn ghost" onClick={() => send({ type: 'CANCEL_TRADE' })}>Cancel offer</button>
+        </>
+      ) : botActing
         ? <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>
-        : <Controls state={state} seat={seat} send={send} managing={managing} toggleManage={() => setManaging((m) => !m)} />}
+        : <Controls state={state} seat={seat} send={send} managing={managing} toggleManage={() => { setTrading(false); setManaging((m) => !m); }} onTrade={() => { setManaging(false); setTrading(true); }} />}
       {!botActing && managing && <Manage state={state} seat={seat} send={send} onClose={() => setManaging(false)} />}
+      {!botActing && trading && ['roll', 'end'].includes(state.phase) && <TradeBuilder state={state} seat={seat} colors={colors} send={send} onClose={() => setTrading(false)} />}
     </main>
   );
 }
