@@ -12,9 +12,10 @@ import { EventCard } from './EventCard';
 import { AuctionScreen, BuyScreen, GoSlowScreen, JailScreen, RaiseCashScreen, TaxScreen, TradeReviewScreen } from './screens/Decisions';
 import { GameOverScreen } from './screens/GameOver';
 import { DeckScreen, LogScreen, PauseScreen } from './screens/Menu';
-import { BuildScreen, DeedScreen, PortfolioScreen } from './screens/Property';
+import { BuildScreen, DeedScreen, PortfolioScreen, PortfolioSplit } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
 import { Alert } from './screens/ui';
+import { ownedBy } from '@/lib/trade';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
 import { detectEvent } from '@/lib/events';
@@ -23,6 +24,7 @@ import { loadSession, saveSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
 import { buzz, motionAllowed } from '@/lib/settings';
 import { useSettings } from '@/lib/use-settings';
+import { useIsTablet } from '@/lib/use-tablet';
 
 const BOT_DELAY = 850;
 const SETTLE = 800; // let the dice land before a full screen covers the board
@@ -35,6 +37,7 @@ const animates = (): boolean => motionAllowed();
 export default function Game() {
   const router = useRouter();
   const [prefs] = useSettings();
+  const tablet = useIsTablet();
   const [menu, setMenu] = useState<null | 'pause' | 'log' | 'deck'>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined); // undefined = still loading
   const ref = useRef<Session | null>(null);
@@ -165,6 +168,13 @@ export default function Game() {
     if (!botActing && panel && (state.phase === 'roll' || state.phase === 'end')) {
       const back = () => open({ kind: 'portfolio' });
       const onBuild = (group: string) => open({ kind: 'build', group });
+      // On a tablet the list, deed and build controls share one split screen, which keeps its own selection.
+      if (tablet && panel.kind !== 'trade') {
+        const first = ownedBy(state, seat)[0] ?? null;
+        const initial = panel.kind === 'deed' ? { square: panel.square, group: null }
+          : panel.kind === 'build' ? { square: first, group: panel.group } : { square: first, group: null };
+        return <PortfolioSplit {...props} toast={toast} initial={initial} onTrade={() => open({ kind: 'trade', draft: null })} onBack={() => setPanel(null)} />;
+      }
       switch (panel.kind) {
         case 'portfolio':
           return <PortfolioScreen {...props} toast={toast} onDeed={(square) => open({ kind: 'deed', square })} onBuild={onBuild} onTrade={() => open({ kind: 'trade', draft: null })} onBack={() => setPanel(null)} />;
@@ -196,37 +206,41 @@ export default function Game() {
   }
 
   return (
-    <main className="screen dark" style={{ paddingTop: 20, paddingBottom: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <h1>Lagos Tycoon</h1>
-        <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 0 8px 8px' }} onClick={() => setMenu('pause')}>Menu</button>
-      </div>
-      <p>Round {state.round}{state.rules.jackpot ? ` · Jackpot ${naira(state.jackpot)}` : ''}</p>
+    <main className="screen dark game">
+      <div className="game-top">
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+          <h1>Lagos Tycoon</h1>
+          <button className="link" style={{ color: 'var(--sage)', alignSelf: 'auto', padding: '8px 0 8px 8px' }} onClick={() => setMenu('pause')}>Menu</button>
+        </div>
+        <p>Round {state.round}{state.rules.jackpot ? ` · Jackpot ${naira(state.jackpot)}` : ''}</p>
 
-      <div className="players">
-        {state.players.map((p, i) => (
-          <div key={p.id} className={`pcard${i === seat ? ' active' : ''}${p.bankrupt ? ' out' : ''}`}>
-            <span className="dot" style={{ background: colors[i] }} aria-hidden="true" />
-            <div style={{ minWidth: 0 }}>
-              <b>{p.name}{seats[i]?.bot ? ' (bot)' : ''}</b>
-              <span className="cash">{p.bankrupt ? 'Out' : naira(p.cash)}</span>
+        <div className="players">
+          {state.players.map((p, i) => (
+            <div key={p.id} className={`pcard${i === seat ? ' active' : ''}${p.bankrupt ? ' out' : ''}`}>
+              <span className="dot" style={{ background: colors[i] }} aria-hidden="true" />
+              <div style={{ minWidth: 0 }}>
+                <b>{p.name}{seats[i]?.bot ? ' (bot)' : ''}</b>
+                <span className="cash">{p.bankrupt ? 'Out' : naira(p.cash)}</span>
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
       <Board state={state} colors={colors} active={seat} patterns={prefs.colourBlind}>
         <Dice values={state.dice} rollKey={rolls} />
       </Board>
 
-      <div className="msg" aria-live="polite">
-        {lines.length === 0 ? <span className="new">{acting.name}, roll to begin.</span> : lines.map((l, i) => <span key={`${state.log.length}-${i}`} className={i === 0 ? 'new' : 'old'}>{l}</span>)}
-      </div>
-      <Alert text={toast} />
+      <div className="game-bottom">
+        <div className="msg" aria-live="polite">
+          {lines.length === 0 ? <span className="new">{acting.name}, roll to begin.</span> : lines.map((l, i) => <span key={`${state.log.length}-${i}`} className={i === 0 ? 'new' : 'old'}>{l}</span>)}
+        </div>
+        <Alert text={toast} />
 
-      {settling ? null : botActing
-        ? <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>
-        : <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />}
+        {settling ? null : botActing
+          ? <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>
+          : <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />}
+      </div>
     </main>
   );
 }

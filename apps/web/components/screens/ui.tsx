@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-export function Screen({ tone, label, children }: { tone: 'light' | 'dark'; label?: string; children: ReactNode }) {
-  return <main className={`screen ${tone}`} aria-label={label}>{children}</main>;
+export function Screen({ tone, label, wide = false, children }: { tone: 'light' | 'dark'; label?: string; wide?: boolean; children: ReactNode }) {
+  return <main className={`screen ${tone}${wide ? ' wide' : ''}`} aria-label={label}>{children}</main>;
 }
 
 export function Dot({ color }: { color: string }) {

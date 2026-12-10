@@ -7,6 +7,7 @@ import { Alert } from './screens/ui';
 import { GROUP_COLOR, naira } from '@/lib/geo';
 import type { Trade } from '@lagos/engine';
 import { hasHouses, ownedBy, tradePartners } from '@/lib/trade';
+import { useIsTablet } from '@/lib/use-tablet';
 
 interface Props { state: GameState; seat: number; colors: string[]; send: (a: Action) => void; onClose: () => void; draft?: Trade | null; toast?: string | null }
 
@@ -45,6 +46,7 @@ function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJai
 }
 
 export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast = null }: Props) {
+  const tablet = useIsTablet();
   const partners = tradePartners(state, seat);
   const [to, setTo] = useState(draft?.to ?? partners[0]!);
   const [giveCash, setGiveCash] = useState(draft?.give.cash ?? 0); const [getCash, setGetCash] = useState(draft?.get.cash ?? 0);
@@ -56,7 +58,7 @@ export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast 
   const empty = !giveCash && !getCash && !giveSq.length && !getSq.length && !giveJail && !getJail;
 
   return (
-    <main className="screen light" aria-label="Propose a trade">
+    <main className={`screen ${tablet ? 'dark' : 'light'} wide`} aria-label="Propose a trade">
       <h1>Trade with {state.players[to]!.name}</h1>
       <div className="btns" role="group" aria-label="Trade partner" style={{ flexWrap: 'wrap' }}>
         {partners.map((i) => (
@@ -66,8 +68,10 @@ export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast 
           </button>
         ))}
       </div>
+      <div className="cols">
       <Picker title="You give" state={state} who={seat} picked={giveSq} toggle={(sq) => setGiveSq(flip(giveSq, sq))} cash={giveCash} setCash={setGiveCash} jail={giveJail} setJail={setGiveJail} />
       <Picker title="You get" state={state} who={to} picked={getSq} toggle={(sq) => setGetSq(flip(getSq, sq))} cash={getCash} setCash={setGetCash} jail={getJail} setJail={setGetJail} />
+      </div>
       <Alert text={toast} />
       <div className="btns spacer">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
