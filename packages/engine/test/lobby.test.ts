@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, setReady, toPublic } from '../src/lobby';
+import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, recordActivity, recordMiss, setReady, takeBack, toPublic } from '../src/lobby';
 
 const add = (l: ReturnType<typeof emptyLobby>, name: string, token = `t-${name}`) => join(l, { name }, token).member;
 
@@ -131,5 +131,53 @@ describe('deadlines', () => {
     expect(earliest(null, null)).toBeNull();
     expect(earliest(500, null, 200)).toBe(200);
     expect(IDLE_MS).toBeGreaterThan(SEAT_HOLD_MS);
+  });
+});
+
+describe('missed turns', () => {
+  const started = () => {
+    const l = emptyLobby();
+    const a = add(l, 'Tunde'); const b = add(l, 'Amaka'); b.ready = true;
+    l.started = true;
+    return { l, a, b };
+  };
+
+  it('puts a bot in the seat after two missed turns in a row', () => {
+    const { l, b } = started();
+    expect(recordMiss(l, b.id, '1:1')).toBe(false);
+    expect(b.bot).toBeNull();
+    expect(recordMiss(l, b.id, '2:1')).toBe(true);
+    expect(b.bot).toBe('balanced');
+  });
+
+  it('counts a turn once, however many of its clocks run out', () => {
+    const { l, b } = started();
+    recordMiss(l, b.id, '1:1'); recordMiss(l, b.id, '1:1'); recordMiss(l, b.id, '1:1');
+    expect(b.bot).toBeNull();
+    expect(b.missed).toBe(1);
+  });
+
+  it('starts counting again once the player acts', () => {
+    const { l, b } = started();
+    recordMiss(l, b.id, '1:1');
+    recordActivity(l, b.id);
+    expect(recordMiss(l, b.id, '2:1')).toBe(false);
+    expect(b.bot).toBeNull();
+  });
+
+  it('lets a connected player take the seat back, and reconnecting does too', () => {
+    const { l, b } = started();
+    recordMiss(l, b.id, '1:1'); recordMiss(l, b.id, '2:1');
+    takeBack(l, b.id);
+    expect(b.bot).toBeNull();
+    expect(b.missed).toBe(0);
+    recordMiss(l, b.id, '3:1'); recordMiss(l, b.id, '4:1');
+    disconnect(l, b.id);
+    expect(join(l, { token: b.token }, 'x').member.bot).toBeNull();
+  });
+
+  it('refuses to take a seat in a game that has not started', () => {
+    const l = emptyLobby(); const a = add(l, 'Tunde');
+    expect(() => takeBack(l, a.id)).toThrow(LobbyError);
   });
 });

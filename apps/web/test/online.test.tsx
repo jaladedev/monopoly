@@ -110,6 +110,18 @@ describe('online game view', () => {
     expect(other).not.toHaveBeenCalled();
   });
 
+  it('offers to take the seat back when a bot is playing for the viewer', () => {
+    const state = createGame(['Tunde', 'Amaka'], 7);
+    const onBack = vi.fn();
+    const botSeat = [{ name: 'Tunde', color: '#0B6B3A', bot: 'balanced' as const }, seats[1]!];
+    render(<Game remote={{ state, seats: botSeat, viewer: 0, send: vi.fn(), onBack }} />);
+    fireEvent.click(screen.getByText('Take my seat back'));
+    expect(onBack).toHaveBeenCalled();
+    cleanup();
+    render(<Game remote={{ state, seats, viewer: 0, send: vi.fn(), onBack }} />);
+    expect(screen.queryByText('Take my seat back')).toBeNull();
+  });
+
   it('does not touch the saved pass-and-play game', () => {
     window.localStorage.clear();
     const state = createGame(['Tunde', 'Amaka'], 7);

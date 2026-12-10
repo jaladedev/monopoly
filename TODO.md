@@ -25,7 +25,8 @@
 - [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
 - [ ] Public room list on the Online screen (needs a registry Durable Object)
 - [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning
-- [ ] Reconnect: bot after 2 missed turns instead of a timer; pause the turn timers while a player is away
+- [x] Reconnect: a bot takes the seat after 2 missed turns in a row (needs a time per move; the player can take the seat back; `npm run e2e:missed -w @lagos/rooms`)
+- [ ] Reconnect: pause the turn timers while a player is away
 - [ ] In-game chat, profile and sign in
 - [x] Leave room mid-game: Resign and leave on the pause menu (engine `resign`, room message `resign`)
 

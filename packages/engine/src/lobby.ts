@@ -10,10 +10,14 @@ export const MIN_PLAYERS = 2;
 export const NAME_MAX = 14;
 /** How long a dropped player's seat is held before a bot plays it. */
 export const SEAT_HOLD_MS = 5 * 60 * 1000;
+/** Turns in a row a connected player may let the move clock run out before a bot plays for them. */
+export const MISSED_TURNS_LIMIT = 2;
 /** A room nobody is connected to is deleted after this long. */
 export const IDLE_MS = 24 * 60 * 60 * 1000;
 
-export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean; bot: BotLevel | null; offlineSince: number | null }
+export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean; bot: BotLevel | null; offlineSince: number | null;
+  /** Turns in a row let go by the move clock (absent in older saves), and the last one counted so a turn counts once. */
+  missed?: number; missedTurn?: string }
 export interface LobbyData { members: Member[]; hostId: number | null; nextId: number; started: boolean }
 
 /** What clients see. Never includes tokens. */
@@ -53,7 +57,7 @@ export interface JoinResult { member: Member; reconnected: boolean }
 export function join(l: LobbyData, hello: { name?: unknown; color?: unknown; token?: unknown }, newToken: string): JoinResult {
   if (typeof hello.token === 'string') {
     const m = l.members.find((x) => x.token === hello.token);
-    if (m) { m.connected = true; m.offlineSince = null; m.bot = null; return { member: m, reconnected: true }; }
+    if (m) { m.connected = true; m.offlineSince = null; m.bot = null; m.missed = 0; return { member: m, reconnected: true }; }
   }
   if (l.started) throw new LobbyError('started', 'That game has already started.');
   if (l.members.length >= MAX_PLAYERS) throw new LobbyError('full', 'This room is full.');
@@ -124,6 +128,32 @@ export function takeover(l: LobbyData, byId: number, targetId: number, level: Bo
   const m = l.members.find((x) => x.id === targetId);
   if (!m || !l.started || m.connected) throw new LobbyError('unknown_member', 'That player is online.');
   m.bot = level;
+}
+
+/**
+ * The move clock ran out on `id`'s turn (`turnKey` names that turn, so several clocks in one turn count once).
+ * After MISSED_TURNS_LIMIT turns in a row a bot takes the seat. Returns true when that just happened.
+ */
+export function recordMiss(l: LobbyData, id: number, turnKey: string): boolean {
+  const m = l.members.find((x) => x.id === id);
+  if (!m || !l.started || m.bot || m.missedTurn === turnKey) return false;
+  m.missedTurn = turnKey; m.missed = (m.missed ?? 0) + 1;
+  if (m.missed < MISSED_TURNS_LIMIT) return false;
+  m.bot = 'balanced';
+  return true;
+}
+
+/** The player did something themselves: their run of missed turns starts again. */
+export function recordActivity(l: LobbyData, id: number): void {
+  const m = l.members.find((x) => x.id === id);
+  if (m) m.missed = 0;
+}
+
+/** A connected player takes their seat back from a bot (one that took over after missed turns). */
+export function takeBack(l: LobbyData, id: number): void {
+  const m = l.members.find((x) => x.id === id);
+  if (!m || !l.started || !m.connected) throw new LobbyError('unknown_member', 'You are not in this game.');
+  m.bot = null; m.missed = 0; m.missedTurn = undefined;
 }
 
 /** Bots take the seats of players who stayed offline past the hold. Returns who changed. */

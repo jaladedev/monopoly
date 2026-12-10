@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, resign, setReady, takeover, toPublic } from '@lagos/engine';
+import { IDLE_MS, MISSED_TURNS_LIMIT, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
@@ -124,6 +124,15 @@ export class Room extends DurableObject<Env> {
     if (state && d && d.key === due.key) {
       let next = state;
       try { next = reduce(state, d.action); } catch { /* nothing legal to play: the clock simply restarts */ }
+      if (d.key.startsWith('turn:')) {
+        // The player let their own move clock run out. Two turns in a row and a bot takes the seat.
+        const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+        const id = seatIds[state.turn];
+        if (id !== undefined && recordMiss(l, id, `${state.round}:${state.turn}`)) {
+          next = clone(next); next.log.push(`${state.players[state.turn]!.name} missed ${MISSED_TURNS_LIMIT} turns, so a bot is playing`);
+        }
+        await this.ctx.storage.put('lobby', l);
+      }
       await this.ctx.storage.put('state', await this.drive(l, next));
     }
     await this.ctx.storage.delete('due');
@@ -171,6 +180,8 @@ export class Room extends DurableObject<Env> {
           return;
         }
         // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
+        recordActivity(l, id);
+        await this.ctx.storage.put('lobby', l);
         await this.ctx.storage.put('state', await this.drive(l, reduce(state, action)));
         await this.schedule(l);
         await this.broadcast(l);
@@ -180,6 +191,11 @@ export class Room extends DurableObject<Env> {
         const seat = seatIds.indexOf(id);
         if (!state || seat < 0) throw new LobbyError('started', 'The game has not started.');
         await this.ctx.storage.put('state', await this.drive(l, resign(state, seat)));
+        await this.schedule(l);
+        await this.broadcast(l);
+      } else if (msg.t === 'back') {
+        takeBack(l, id);
+        await this.ctx.storage.put('lobby', l);
         await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'bot') {

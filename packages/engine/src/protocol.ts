@@ -10,6 +10,8 @@ export type ClientMsg =
   | { t: 'act'; action: Action }
   /** Leave the game for good, on or off your turn. Your streets go back to the bank. */
   | { t: 'resign' }
+  /** Take your seat back from a bot that took over after missed turns. */
+  | { t: 'back' }
   /** Host only: let a bot play an offline player's seat now. */
   | { t: 'bot'; id: number };
 

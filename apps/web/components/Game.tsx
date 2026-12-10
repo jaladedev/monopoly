@@ -54,6 +54,8 @@ export interface RemoteGame {
   isHost?: boolean;
   /** Resign from the online game and leave the room. */
   onResign?: () => void;
+  /** A bot took my seat after missed turns; take it back. */
+  onBack?: () => void;
   /** Host: let a bot play this seat. */
   onBot?: (seat: number) => void;
 }
@@ -294,6 +296,12 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
           {lines.length === 0 ? <span className="new">{acting.name}, roll to begin.</span> : lines.map((l, i) => <span key={`${state.log.length}-${i}`} className={i === 0 ? 'new' : 'old'}>{l}</span>)}
         </div>
         <Alert text={toast} />
+        {remote && seats[remote.viewer]?.bot && (
+          <div className="card note" role="status">
+            A bot is playing for you because you missed turns.
+            <button className="btn orange" style={{ marginTop: 8 }} onClick={() => remote.onBack?.()}>Take my seat back</button>
+          </div>
+        )}
 
         {settling ? null : botActing
           ? (remote?.holdUntil?.[seat] != null

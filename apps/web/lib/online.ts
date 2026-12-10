@@ -60,6 +60,7 @@ export interface RoomApi {
   /** Host only: let a bot play an offline player's seat now. */
   letBot: (id: number) => void;
   resign: () => void;
+  takeBack: () => void;
   dismissHost: () => void;
 }
 
@@ -128,6 +129,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; co
     act: (action) => send({ t: 'act', action }),
     letBot: (id) => send({ t: 'bot', id }),
     resign: () => send({ t: 'resign' }),
+    takeBack: () => send({ t: 'back' }),
     dismissHost: () => setHostNotice(null),
   };
 }
