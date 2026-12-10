@@ -4,5 +4,6 @@ export * from './cards';
 export { createGame, reduce, rentFor, rentTable, stuckFee, clone, actingPlayer, applyCard, canAct, resign, timeoutAction } from './engine';
 export type { GameOptions } from './engine';
 export * from './bots';
+export * from './timers';
 export * from './lobby';
 export type * from './protocol';

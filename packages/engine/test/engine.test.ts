@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign, timeoutAction } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign, timeoutAction, dueAction } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -626,5 +626,37 @@ describe('turn timer', () => {
     }
     expect(s.log.length).toBeGreaterThan(50);
     expect(s.round).toBeGreaterThan(5);
+  });
+});
+
+describe('game clocks (dueAction)', () => {
+  it('has no clock in a plain game', () => {
+    expect(dueAction(base())).toBeNull();
+  });
+
+  it('runs the turn clock only when a time per move is set', () => {
+    const s = createGame(['A', 'B'], 1, { turnSeconds: 60 });
+    const d = dueAction(s)!;
+    expect(d.ms).toBe(60_000);
+    expect(d.action).toEqual({ type: 'ROLL' });
+  });
+
+  it('lapses a trade after 60 seconds and passes a slow bidder after 12, with or without a turn timer', () => {
+    let s = base();
+    s = reduce(s, { type: 'PROPOSE_TRADE', to: 1, give: { cash: 10, squares: [], jailCards: 0 }, get: { cash: 0, squares: [], jailCards: 0 } });
+    expect(dueAction(s)).toMatchObject({ ms: 60_000, action: { type: 'CANCEL_TRADE' } });
+    const a = base(); a.phase = 'auction'; a.auction = { square: 1, high: 0, highBidder: null, passed: [], toAct: 1 };
+    expect(dueAction(a)).toMatchObject({ ms: 12_000, action: { type: 'PASS_BID' } });
+  });
+
+  it('changes its key whenever the game moves, so the clock restarts', () => {
+    const s = createGame(['A', 'B'], 1, { turnSeconds: 30 });
+    const k1 = dueAction(s)!.key;
+    const k2 = dueAction(reduce(s, { type: 'ROLL' }))?.key;
+    expect(k2).not.toBe(k1);
+  });
+
+  it('stops when the game is over', () => {
+    expect(dueAction(resign(createGame(['A', 'B'], 1, { turnSeconds: 30 }), 1))).toBeNull();
   });
 });

@@ -31,6 +31,6 @@
 
 ## Room server
 - [ ] One bot move per alarm so the UI can animate
-- [ ] Trade expiry and auction timers on the server (alarm)
+- [x] Trade expiry (60 s), auction bid (12 s) and time-per-move clocks on the server (alarm; `npm run e2e:clocks -w @lagos/rooms`)
 - [x] Seat tokens: random per player, never sent to other players (not signed; tie to Supabase auth later)
 - [x] Idle rooms: state is deleted 24 hours after the last person disconnects (alarm; `npm run e2e:idle`)

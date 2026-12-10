@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, resign, setReady, takeover, toPublic } from '@lagos/engine';
+import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, resign, setReady, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
@@ -74,11 +74,27 @@ export class Room extends DurableObject<Env> {
   /** Remember when anyone last did anything, so an abandoned room can be deleted. */
   private async touch(): Promise<void> { await this.ctx.storage.put('lastActive', Date.now()); }
 
-  /** One alarm: the next seat hold to run out, or (with nobody connected) the end of the idle time. */
+  /**
+   * When the clock running in the game right now (trade offer, auction bid, time per move) runs out.
+   * The deadline is kept in storage under the key of that moment, so rescheduling for another reason
+   * (someone disconnecting, say) does not give the player extra time.
+   */
+  private async gameDeadline(): Promise<number | null> {
+    const state = await this.ctx.storage.get<GameState>('state');
+    const due = state ? dueAction(state) : null;
+    if (!due) { await this.ctx.storage.delete('due'); return null; }
+    const cur = await this.ctx.storage.get<{ key: string; at: number }>('due');
+    if (cur?.key === due.key) return cur.at;
+    const at = Date.now() + due.ms;
+    await this.ctx.storage.put('due', { key: due.key, at });
+    return at;
+  }
+
+  /** One alarm: the next seat hold or game clock to run out, or (with nobody connected) the end of the idle time. */
   private async schedule(l: LobbyData, closing?: WebSocket): Promise<void> {
     const open = this.ctx.getWebSockets().filter((s) => s !== closing).length;
     const last = (await this.ctx.storage.get<number>('lastActive')) ?? Date.now();
-    const d = earliest(nextDeadline(l), open === 0 ? last + this.idleMs() : null);
+    const d = earliest(nextDeadline(l), open === 0 ? last + this.idleMs() : null, await this.gameDeadline());
     if (d === null) await this.ctx.storage.deleteAlarm(); else await this.ctx.storage.setAlarm(Math.max(d, Date.now() + 1));
   }
 
@@ -94,8 +110,23 @@ export class Room extends DurableObject<Env> {
       if (state) await this.ctx.storage.put('state', await this.drive(l, state));
       await this.ctx.storage.put('lobby', l);
     }
+    await this.playDue(l);
     await this.schedule(l);
     await this.broadcast(l);
+  }
+
+  /** The game clock ran out: play the default for the player who was too slow, unless the game has moved on. */
+  private async playDue(l: LobbyData): Promise<void> {
+    const due = await this.ctx.storage.get<{ key: string; at: number }>('due');
+    if (!due || due.at > Date.now()) return;
+    const state = await this.ctx.storage.get<GameState>('state');
+    const d = state ? dueAction(state) : null;
+    if (state && d && d.key === due.key) {
+      let next = state;
+      try { next = reduce(state, d.action); } catch { /* nothing legal to play: the clock simply restarts */ }
+      await this.ctx.storage.put('state', await this.drive(l, next));
+    }
+    await this.ctx.storage.delete('due');
   }
 
   private async broadcast(l: LobbyData): Promise<void> {
@@ -127,6 +158,7 @@ export class Room extends DurableObject<Env> {
         const state = createGame(l.members.map((m) => m.name), seed, cleanOptions(msg.options));
         l.started = true;
         await this.ctx.storage.put({ lobby: l, state, seatIds: l.members.map((m) => m.id) });
+        await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'act') {
         const state = await this.ctx.storage.get<GameState>('state');
@@ -140,6 +172,7 @@ export class Room extends DurableObject<Env> {
         }
         // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
         await this.ctx.storage.put('state', await this.drive(l, reduce(state, action)));
+        await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'resign') {
         const state = await this.ctx.storage.get<GameState>('state');
@@ -147,6 +180,7 @@ export class Room extends DurableObject<Env> {
         const seat = seatIds.indexOf(id);
         if (!state || seat < 0) throw new LobbyError('started', 'The game has not started.');
         await this.ctx.storage.put('state', await this.drive(l, resign(state, seat)));
+        await this.schedule(l);
         await this.broadcast(l);
       } else if (msg.t === 'bot') {
         takeover(l, id, msg.id);
