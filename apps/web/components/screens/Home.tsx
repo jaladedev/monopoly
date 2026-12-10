@@ -9,8 +9,6 @@ import type { Session } from '@/lib/session';
 
 const SOON = [
   { title: 'Host on Wi-Fi or hotspot', note: 'No internet needed' },
-  { title: 'Join with QR code', note: 'Scan a friend’s screen' },
-  { title: 'Play online with friends', note: 'Needs data' },
 ];
 
 const SPLASH_KEY = 'lagos-tycoon:splash-seen';
@@ -94,6 +92,12 @@ export default function HomeScreen() {
       )}
       <Link href="/setup" className="btn stack" style={{ textDecoration: 'none' }}>
         Pass and play<small>One phone, 2 to 6 players</small>
+      </Link>
+      <Link href="/join" className="btn stack" style={{ textDecoration: 'none' }}>
+        Join with QR code<small>Scan a friend’s screen or type a code</small>
+      </Link>
+      <Link href="/online" className="btn stack" style={{ textDecoration: 'none' }}>
+        Play online with friends<small>Needs data</small>
       </Link>
       {SOON.map((m) => (
         <button key={m.title} className="btn stack" aria-disabled="true" disabled>

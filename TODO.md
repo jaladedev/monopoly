@@ -21,9 +21,14 @@
 - [ ] Data saver is saved but not used yet (nothing downloads in offline play; it matters once online rooms exist)
 - [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)
 - [ ] Turn timer is still not an option (the browser has only the trade and auction timers)
-- [ ] Host, join, lobby, online rooms, chat, reconnect and profile screens
+- [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
+- [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
+- [ ] Public room list on the Online screen (needs a registry Durable Object)
+- [ ] In-game chat, reconnect screen (seat hold countdown, bot fills in after 2 missed turns), profile and sign in
+- [ ] Leave room mid-game: a way to resign, and a bot or skip for a player who stays offline
 
 ## Room server
 - [ ] One bot move per alarm so the UI can animate
 - [ ] Trade expiry and auction timers on the server (alarm)
-- [ ] Signed seat tokens instead of a bare seat number
+- [x] Seat tokens: random per player, never sent to other players (not signed; tie to Supabase auth later)
+- [ ] Idle rooms: delete lobby and game state after a day of nobody connected (alarm)

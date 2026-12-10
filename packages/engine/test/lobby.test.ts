@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, setReady, toPublic } from '../src/lobby';
+
+const add = (l: ReturnType<typeof emptyLobby>, name: string, token = `t-${name}`) => join(l, { name }, token).member;
+
+describe('lobby', () => {
+  it('makes the first player the host and ready', () => {
+    const l = emptyLobby();
+    const a = add(l, 'Tunde');
+    expect(l.hostId).toBe(a.id);
+    expect(a.ready).toBe(true);
+    expect(add(l, 'Amaka').ready).toBe(false);
+  });
+
+  it('keeps names unique and within 14 characters, and gives each player their own colour', () => {
+    const l = emptyLobby();
+    add(l, 'Amaka'); add(l, 'amaka'); add(l, '  ');
+    expect(l.members.map((m) => m.name)).toEqual(['Amaka', 'amaka 2', 'Player 3']);
+    expect(cleanName('x'.repeat(40), [], 1)).toHaveLength(14);
+    expect(new Set(l.members.map((m) => m.color)).size).toBe(3);
+    expect(join(l, { name: 'Bisi', color: l.members[0]!.color }, 'tb').member.color).not.toBe(l.members[0]!.color);
+  });
+
+  it('refuses a seventh player and anyone after the start', () => {
+    const l = emptyLobby();
+    for (let i = 0; i < PLAYER_COLORS.length; i++) add(l, `P${i}`);
+    expect(() => add(l, 'Late')).toThrowError(expect.objectContaining({ code: 'full' }));
+    l.started = true;
+    l.members.pop();
+    expect(() => add(l, 'Late')).toThrowError(expect.objectContaining({ code: 'started' }));
+  });
+
+  it('lets a returning player back in with their token, even after the start', () => {
+    const l = emptyLobby();
+    add(l, 'Tunde'); const b = add(l, 'Amaka', 'secret');
+    l.started = true;
+    disconnect(l, b.id);
+    expect(l.members[1]!.connected).toBe(false);
+    const back = join(l, { name: 'whoever', token: 'secret' }, 'unused');
+    expect(back.reconnected).toBe(true);
+    expect(back.member.id).toBe(b.id);
+    expect(back.member.connected).toBe(true);
+  });
+
+  it('needs two players, all ready, and the host to start', () => {
+    const l = emptyLobby();
+    const a = add(l, 'Tunde');
+    expect(() => assertCanStart(l, a.id)).toThrowError(expect.objectContaining({ code: 'need_players' }));
+    const b = add(l, 'Amaka');
+    expect(() => assertCanStart(l, a.id)).toThrowError(expect.objectContaining({ code: 'not_ready' }));
+    expect(() => assertCanStart(l, b.id)).toThrowError(expect.objectContaining({ code: 'not_host' }));
+    setReady(l, b.id, true);
+    expect(() => assertCanStart(l, a.id)).not.toThrow();
+    setReady(l, b.id, false);
+    expect(() => assertCanStart(l, a.id)).toThrowError(LobbyError);
+  });
+
+  it('removes a leaver before the start and hands hosting to the next player', () => {
+    const l = emptyLobby();
+    const a = add(l, 'Chidi'); const b = add(l, 'Tunde'); add(l, 'Amaka');
+    expect(disconnect(l, a.id)?.id).toBe(b.id);
+    expect(l.hostId).toBe(b.id);
+    expect(l.members.map((m) => m.name)).toEqual(['Tunde', 'Amaka']);
+    expect(l.members[0]!.ready).toBe(true);
+    expect(disconnect(l, 999)).toBeNull();
+  });
+
+  it('keeps the seat of someone who drops mid-game and moves hosting to an online player', () => {
+    const l = emptyLobby();
+    const a = add(l, 'Chidi'); add(l, 'Tunde');
+    l.started = true;
+    const next = disconnect(l, a.id);
+    expect(next?.name).toBe('Tunde');
+    expect(l.members).toHaveLength(2);
+    expect(l.members[0]!.connected).toBe(false);
+  });
+
+  it('never leaks tokens to clients', () => {
+    const l = emptyLobby();
+    add(l, 'Tunde');
+    expect(JSON.stringify(toPublic(l, 'KQ7M2X'))).not.toContain('t-Tunde');
+    expect(toPublic(l, 'KQ7M2X').members[0]!.host).toBe(true);
+  });
+});

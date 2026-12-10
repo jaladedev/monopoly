@@ -1,67 +1,149 @@
 import { DurableObject } from 'cloudflare:workers';
-import { canAct, createGame, playBots, reduce } from '@lagos/engine';
-import type { Action, BotLevel, GameState } from '@lagos/engine';
+import { LobbyError, assertCanStart, canAct, createGame, disconnect, emptyLobby, join, reduce, setReady, toPublic } from '@lagos/engine';
+import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room> }
+
+const CODE = /^\/room\/([A-Z0-9]{6})$/;
+const MAX_MESSAGE = 4000;
 
 /** Front Worker: routing only. Keep CPU use tiny (free plan allows 10 ms per request). */
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const m = new URL(req.url).pathname.match(/^\/room\/([A-Z0-9]{6})$/);
+    const m = new URL(req.url).pathname.match(CODE);
     if (!m) return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
     return env.ROOM.get(env.ROOM.idFromName(m[1]!)).fetch(req);
   },
 };
 
+const clamp = (n: unknown, lo: number, hi: number, fallback: number): number =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
+
+function cleanOptions(o: GameOptions | undefined): GameOptions {
+  return {
+    startCash: clamp(o?.startCash, 500, 5000, 1500),
+    jackpot: o?.jackpot === true,
+    auctionOnDecline: o?.auctionOnDecline !== false,
+    buildEvenly: o?.buildEvenly !== false,
+  };
+}
+
 /**
  * One Durable Object per room. Uses the WebSocket Hibernation API (acceptWebSocket) so an idle
  * room costs nothing. Do NOT use setInterval here; use alarms for turn timers (and to auto-send CANCEL_TRADE after 60 s on behalf of the proposer).
+ *
+ * Stored: `lobby` (members, tokens, host), `seatIds` (member id per engine seat, fixed at start), `state` (engine state).
+ * A socket's attachment is `{ id }`, the member id it joined as. Tokens are random and only ever sent to their owner.
  */
 export class Room extends DurableObject<Env> {
-  private async load(): Promise<GameState | null> {
-    return (await this.ctx.storage.get<GameState>('state')) ?? null;
-  }
+  private code = '';
 
-  async fetch(_req: Request): Promise<Response> {
+  private lobby = async (): Promise<LobbyData> => (await this.ctx.storage.get<LobbyData>('lobby')) ?? emptyLobby();
+  private idOf = (ws: WebSocket): number | null => (ws.deserializeAttachment() as { id?: number } | null)?.id ?? null;
+  private send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* socket already gone */ } };
+  private everyone = (msg: ServerMsg): void => { for (const ws of this.ctx.getWebSockets()) this.send(ws, msg); };
+
+  async fetch(req: Request): Promise<Response> {
+    const m = new URL(req.url).pathname.match(CODE);
+    if (m) this.code = m[1]!;
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
-    const state = await this.load();
-    if (state) pair[1].send(JSON.stringify({ t: 'state', state }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
+  private seatsOf(l: LobbyData, seatIds: number[]): RoomSeat[] {
+    return seatIds.map((id) => {
+      const m = l.members.find((x) => x.id === id)!;
+      return { id, name: m.name, color: m.color, connected: m.connected };
+    });
+  }
+
+  /** Tell everyone where things stand: the lobby before the start, the game after. */
+  private async broadcast(l: LobbyData): Promise<void> {
+    if (!l.started) { this.everyone({ t: 'lobby', lobby: toPublic(l, this.code) }); return; }
+    const state = await this.ctx.storage.get<GameState>('state');
+    const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+    if (state) this.everyone({ t: 'state', state, seats: this.seatsOf(l, seatIds) });
+  }
+
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw !== 'string') return;
-    let msg: { t: 'join'; seat: number } | { t: 'start'; names: string[]; bots?: Record<number, BotLevel> } | { t: 'act'; action: Action };
-    try { msg = JSON.parse(raw); } catch { return; }
+    if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return;
+    let msg: ClientMsg;
+    try { msg = JSON.parse(raw) as ClientMsg; } catch { return; }
     try {
-      if (msg.t === 'join') {
-        // TODO: replace with a signed token from Supabase auth; a bare seat number can be spoofed.
-        ws.serializeAttachment({ seat: msg.seat });
-        return;
-      }
-      let state = await this.load();
-      if (msg.t === 'start' && !state) {
+      if (msg.t === 'hello') { await this.hello(ws, msg); return; }
+      const id = this.idOf(ws);
+      if (id === null) { this.send(ws, { t: 'error', code: 'bad_request', message: 'Say hello first.' }); return; }
+      const l = await this.lobby();
+
+      if (msg.t === 'ready') {
+        setReady(l, id, msg.ready === true);
+        await this.ctx.storage.put('lobby', l);
+        await this.broadcast(l);
+      } else if (msg.t === 'start') {
+        assertCanStart(l, id);
         // The server picks the seed, so clients can't influence dice.
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-        state = createGame(msg.names, seed);
-        await this.ctx.storage.put('bots', msg.bots ?? {});
-      } else if (msg.t === 'act' && state) {
-        const seat = (ws.deserializeAttachment() as { seat?: number } | null)?.seat;
-        if (seat === undefined || !canAct(state, seat, msg.action)) throw new Error('Not your turn');
-        state = reduce(state, msg.action);
-      } else return;
-      // Bots answer instantly here. TODO: pace them (alarm per move) so the UI can animate each action.
-      const bots = (await this.ctx.storage.get<Record<number, BotLevel>>('bots')) ?? {};
-      if (Object.keys(bots).length) state = playBots(state, bots).state;
-      await this.ctx.storage.put('state', state);
-      const out = JSON.stringify({ t: 'state', state });
-      for (const s of this.ctx.getWebSockets()) s.send(out);
+        const state = createGame(l.members.map((m) => m.name), seed, cleanOptions(msg.options));
+        l.started = true;
+        await this.ctx.storage.put({ lobby: l, state, seatIds: l.members.map((m) => m.id) });
+        await this.broadcast(l);
+      } else if (msg.t === 'act') {
+        const state = await this.ctx.storage.get<GameState>('state');
+        const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+        if (!state) throw new LobbyError('started', 'The game has not started.');
+        const seat = seatIds.indexOf(id);
+        const action = msg.action as Action;
+        if (seat < 0 || !action || typeof action.type !== 'string' || !canAct(state, seat, action)) {
+          this.send(ws, { t: 'error', code: 'not_your_turn', message: 'Not your turn' });
+          return;
+        }
+        // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
+        await this.ctx.storage.put('state', reduce(state, action));
+        await this.broadcast(l);
+      }
     } catch (e) {
-      ws.send(JSON.stringify({ t: 'error', message: e instanceof Error ? e.message : 'error' }));
+      const code = e instanceof LobbyError ? e.code : 'bad_request';
+      this.send(ws, { t: 'error', code, message: e instanceof Error ? e.message : 'error' });
     }
   }
 
-  async webSocketClose(ws: WebSocket, code: number): Promise<void> { ws.close(code); }
+  private async hello(ws: WebSocket, msg: Extract<ClientMsg, { t: 'hello' }>): Promise<void> {
+    if (this.idOf(ws) !== null) return;
+    const l = await this.lobby();
+    // A room only exists once someone has made it; an empty, unknown code is "not found".
+    if (l.members.length === 0 && msg.create !== true) {
+      this.send(ws, { t: 'error', code: 'not_found', message: 'We could not find that room.' });
+      return;
+    }
+    let member: Member;
+    try { member = join(l, msg, crypto.randomUUID()).member; } catch (e) {
+      if (e instanceof LobbyError) { this.send(ws, { t: 'error', code: e.code, message: e.message }); return; }
+      throw e;
+    }
+    ws.serializeAttachment({ id: member.id });
+    await this.ctx.storage.put('lobby', l);
+    this.send(ws, { t: 'welcome', id: member.id, token: member.token });
+    await this.broadcast(l);
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch { /* already closed */ }
+    await this.gone(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> { await this.gone(ws); }
+
+  private async gone(ws: WebSocket): Promise<void> {
+    const id = this.idOf(ws);
+    if (id === null) return;
+    // The same player may already be back on a newer socket (phone changed network): then nothing changed.
+    if (this.ctx.getWebSockets().some((s) => s !== ws && this.idOf(s) === id)) return;
+    const l = await this.lobby();
+    const newHost = disconnect(l, id);
+    await this.ctx.storage.put('lobby', l);
+    if (newHost) this.everyone({ t: 'host', id: newHost.id, name: newHost.name });
+    await this.broadcast(l);
+  }
 }

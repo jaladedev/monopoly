@@ -27,6 +27,6 @@ export const GROUP_COLOR: Record<string, string> = {
 };
 
 /** Token colours offered on the setup screen. */
-export const TOKEN_COLORS = ['#0B6B3A', '#D4468B', '#F28C28', '#7EC8E3', '#2D4F9E', '#D9342B'];
+export { PLAYER_COLORS as TOKEN_COLORS } from '@lagos/engine';
 
 export const naira = (n: number): string => `₦${n.toLocaleString('en-NG')}`;

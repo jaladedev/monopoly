@@ -6,7 +6,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 - `packages/engine`: pure TypeScript game rules (deterministic reducer). Runs on the server, offline in the app, and for bots.
 - `apps/rooms`: Cloudflare Worker + Durable Object (one per room, WebSocket hibernation).
-- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Card deck, Free Parking, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Host, Join and Online are shown as coming soon.
+- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Card deck, Free Parking, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Online play: Online, Join (QR scan or code) and the room Lobby. Host on Wi-Fi or hotspot is still coming soon.
 
 ## Run
 
@@ -49,3 +49,14 @@ Events: when a human draws a card, pays rent or Luxury tax, passes GO, goes to j
 `detectEvent`, the auction bid list and the engine's log lines depend on each other's wording, so change them together (tests in `test/events.test.ts` will catch a mismatch).
 
 Preferences (`lib/settings.ts`, `lib/use-settings.ts`): saved in `localStorage`, edited on Settings, Language and Accessibility with Save/Cancel. Larger text, Reduce motion and Vibration/Haptics change the app today, and Colour-blind-safe groups draws a pattern on each colour group of the board. Sound, Screen reader hints, Data saver and the language choice are saved but not used yet.
+
+## Online rooms
+
+Players meet in a room on the Cloudflare Worker (`apps/rooms`). Protocol types are in `packages/engine/src/protocol.ts`, lobby rules in `packages/engine/src/lobby.ts`.
+
+- `/online` creates a room (random 6 character code) or goes to `/join`; `/join` scans the host's QR code (browsers with `BarcodeDetector`, camera only starts on tap) or takes a typed code; `/room/CODE` is the lobby and then the game.
+- The first player in is the host. Guests tap Ready; the host picks cash and rules and starts. 2 to 6 players. The server picks the dice seed.
+- A player gets a random token on joining, saved in `localStorage`, so a dropped phone rejoins its seat. If the host leaves, hosting passes to the next player online (the new host sees a notice).
+- `Game` takes an optional `remote` prop: moves go to the room and every new state comes back. Only the player whose turn it is gets controls.
+- Set `NEXT_PUBLIC_ROOMS_URL` (for example `wss://lagos-tycoon-rooms.<you>.workers.dev`) for the web app; it defaults to `ws://localhost:8787`.
+- Try it: `npm run dev:rooms`, then `npm run e2e -w @lagos/rooms` (joins, ready, start, turn checks, reconnect, host handover), and `npm run dev:web` in a second terminal.

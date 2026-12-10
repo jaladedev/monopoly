@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { reduce, waitingFor } from '@lagos/engine';
-import type { Action, Trade } from '@lagos/engine';
+import type { Action, GameState, Trade } from '@lagos/engine';
 import { Board } from './Board';
 import { Controls } from './Controls';
 import { Dice } from './Dice';
@@ -21,7 +21,7 @@ import { naira } from '@/lib/geo';
 import { detectEvent } from '@/lib/events';
 import type { GameEvent } from '@/lib/events';
 import { loadSession, saveSession } from '@/lib/session';
-import type { Session } from '@/lib/session';
+import type { Session, SeatConfig } from '@/lib/session';
 import { buzz, motionAllowed } from '@/lib/settings';
 import { useSettings } from '@/lib/use-settings';
 import { useIsTablet } from '@/lib/use-tablet';
@@ -36,7 +36,20 @@ type Panel = { kind: 'portfolio' } | { kind: 'deed'; square: number } | { kind: 
 
 const animates = (): boolean => motionAllowed();
 
-export default function Game() {
+/** Online play: the room owns the game. Moves go to the server and every new state comes back as props. */
+export interface RemoteGame {
+  state: GameState;
+  seats: SeatConfig[];
+  /** My seat. Only I get controls, and only on my turn. */
+  viewer: number;
+  send: (a: Action) => void;
+  /** One flag per seat; false shows the player as offline. */
+  connected?: boolean[];
+  /** A problem the room reported, shown like a local error. */
+  problem?: string | null;
+}
+
+export default function Game({ remote }: { remote?: RemoteGame } = {}) {
   const router = useRouter();
   const [prefs] = useSettings();
   const tablet = useIsTablet();
@@ -51,21 +64,29 @@ export default function Game() {
   const [event, setEvent] = useState<GameEvent | null>(null);
   const lastHuman = useRef<number | null>(null);
 
-  useEffect(() => { const s = loadSession(); ref.current = s; setSession(s); }, []);
+  useEffect(() => { if (remote) return; const s = loadSession(); ref.current = s; setSession(s); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const commit = useCallback((next: Session) => {
     const prev = ref.current;
-    ref.current = next; setSession(next); saveSession(next);
+    ref.current = next; setSession(next); if (!remote) saveSession(next);
     const cue = prev ? cueFor(prev.state, next.state) : null;
     if (cue) playCue(cue);
     announceNew(prev ? prev.state : null, next.state);
     // Cards, tax, GO, jail and the jackpot get a card of their own when a human is the one it happened to.
     const ev = prev ? detectEvent(prev.state, next.state) : null;
-    if (ev && !next.seats[ev.seat]?.bot) setEvent(ev);
-  }, []);
+    if (ev && !next.seats[ev.seat]?.bot && (!remote || ev.seat === remote.viewer)) setEvent(ev);
+  }, [remote]);
 
   const send = useCallback((a: Action) => {
     const cur = ref.current; if (!cur) return;
+    if (remote) {
+      remote.send(a);
+      if (a.type === 'ROLL') buzz();
+      if (a.type === 'PROPOSE_TRADE') setPanel(null);
+      setToast(null);
+      return;
+    }
     try {
       commit({ ...cur, state: reduce(cur.state, a) });
       if (a.type === 'ROLL') { setRolls((r) => r + 1); setSettling(animates()); buzz(); }
@@ -74,11 +95,21 @@ export default function Game() {
     } catch (e) {
       setToast(e instanceof Error ? e.message : 'That move is not allowed.');
     }
-  }, [commit]);
+  }, [commit, remote]);
+
+  // Online: take each new state from the room. Dice animate whenever they change.
+  useEffect(() => {
+    if (!remote) return;
+    const prev = ref.current;
+    commit({ seats: remote.seats, state: remote.state });
+    if (prev && prev.state.dice.join() !== remote.state.dice.join()) { setRolls((r) => r + 1); setSettling(animates()); }
+  }, [remote?.state, remote?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (remote?.problem) setToast(remote.problem); }, [remote?.problem]);
 
   // Bots move one step at a time so the dice and tokens can animate.
   useEffect(() => {
-    if (!session || menu !== null || handoff !== null || event !== null || session.state.phase === 'over') return;
+    if (remote || !session || menu !== null || handoff !== null || event !== null || session.state.phase === 'over') return;
     const seat = waitingFor(session.state);
     const level = session.seats[seat]?.bot;
     if (!level) return;
@@ -94,7 +125,7 @@ export default function Game() {
 
   // With two or more humans, hide the screen between turns so players don’t see each other’s moves.
   useEffect(() => {
-    if (!session || session.state.phase === 'over' || handoff !== null) return;
+    if (remote || !session || session.state.phase === 'over' || handoff !== null) return;
     if (event !== null || session.seats.filter((s) => !s.bot).length < 2) return;
     const seat = waitingFor(session.state);
     if (!session.seats[seat]?.bot && lastHuman.current !== seat) setHandoff(seat);
@@ -113,7 +144,7 @@ export default function Game() {
   useEffect(() => { if (phase && phase !== 'roll' && phase !== 'end') setPanel(null); }, [phase]);
 
   if (session === undefined) return <main className="screen dark" aria-busy="true" />;
-  if (session === null) {
+  if (session === null && !remote) {
     return (
       <main className="screen dark" style={{ justifyContent: 'center' }}>
         <h1>No game in progress</h1>
@@ -123,11 +154,14 @@ export default function Game() {
     );
   }
 
+  if (!session) return <main className="screen dark" aria-busy="true" />;
   const { state, seats } = session;
   const colors = seats.map((s) => s.color);
   const seat = waitingFor(state);
   const acting = state.players[seat]!;
-  const botActing = !!seats[seat]?.bot;
+  // "Away" = someone else is in control: a bot, or (online) any other player.
+  const away = seats.map((x, i) => !!x.bot || (!!remote && i !== remote.viewer));
+  const botActing = !!away[seat];
   const lines = state.log.slice(-3).reverse();
 
   const bots = seats.map((s) => !!s.bot);
@@ -194,12 +228,12 @@ export default function Game() {
     }
 
     // An auction stays on screen while bots bid, as long as a human is still in it.
-    if (state.phase === 'auction' && state.auction && state.players.some((p, i) => !bots[i] && !p.bankrupt && !state.auction!.passed.includes(i))) {
-      return <AuctionScreen state={state} colors={colors} bots={bots} send={send} />;
+    if (state.phase === 'auction' && state.auction && state.players.some((p, i) => !away[i] && !p.bankrupt && !state.auction!.passed.includes(i))) {
+      return <AuctionScreen state={state} colors={colors} bots={away} labels={bots} send={send} />;
     }
-    if (state.phase === 'trade' && state.trade && (!bots[state.trade.to] || !bots[state.trade.from])) {
+    if (state.phase === 'trade' && state.trade && (!away[state.trade.to] || !away[state.trade.from])) {
       const trade = state.trade;
-      return <TradeReviewScreen state={state} bots={bots} send={send} onEdit={() => { send({ type: 'CANCEL_TRADE' }); setPanel({ kind: 'trade', draft: trade }); }} />;
+      return <TradeReviewScreen state={state} bots={away} send={send} onEdit={() => { send({ type: 'CANCEL_TRADE' }); setPanel({ kind: 'trade', draft: trade }); }} />;
     }
     if (!botActing) {
       if (state.phase === 'buy') return <BuyScreen {...props} />;
@@ -224,7 +258,7 @@ export default function Game() {
             <div key={p.id} className={`pcard${i === seat ? ' active' : ''}${p.bankrupt ? ' out' : ''}`}>
               <span className="dot" style={{ background: colors[i] }} aria-hidden="true" />
               <div style={{ minWidth: 0 }}>
-                <b>{p.name}{seats[i]?.bot ? ' (bot)' : ''}</b>
+                <b>{p.name}{seats[i]?.bot ? ' (bot)' : ''}{remote?.connected?.[i] === false ? ' (offline)' : ''}</b>
                 <span className="cash">{p.bankrupt ? 'Out' : naira(p.cash)}</span>
               </div>
             </div>

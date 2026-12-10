@@ -1,0 +1,63 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import Game from './Game';
+import { LobbyScreen, NewHostScreen, RoomProblem } from './screens/Online';
+import { forgetRoom, loadName, saveName, useRoom } from '@/lib/online';
+import type { SeatConfig } from '@/lib/session';
+
+function Connecting({ code }: { code: string }) {
+  return (
+    <main className="screen dark" style={{ justifyContent: 'center', textAlign: 'center' }} aria-busy="true">
+      <h1>Joining room {code}…</h1>
+      <p>Hang on while we connect.</p>
+    </main>
+  );
+}
+
+function Connected({ code, name, create }: { code: string; name: string; create: boolean }) {
+  const router = useRouter();
+  const room = useRoom(code, name, { create });
+  const { game, me, lobby } = room;
+
+  // Keep these stable: Game re-syncs whenever they change.
+  const seats = useMemo<SeatConfig[] | null>(() => game?.seats.map((s) => ({ name: s.name, color: s.color, bot: null })) ?? null, [game?.seats]);
+  const connected = useMemo(() => game?.seats.map((s) => s.connected), [game?.seats]);
+
+  if (room.fatal) return <RoomProblem error={room.fatal} code={code} />;
+  if (room.hostNotice !== null) return <NewHostScreen onClose={room.dismissHost} />;
+
+  const viewer = game ? game.seats.findIndex((s) => s.id === me) : -1;
+  if (game && seats && viewer >= 0) {
+    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem }} />;
+  }
+  if (lobby && me !== null) {
+    return <LobbyScreen lobby={lobby} me={me} reconnecting={room.link === 'reconnecting'} problem={room.problem}
+      onReady={room.setReady} onStart={room.start}
+      onLeave={() => { forgetRoom(code); router.push('/online'); }} />;
+  }
+  return <Connecting code={code} />;
+}
+
+export default function RoomView({ code, create }: { code: string; create: boolean }) {
+  const [name, setName] = useState<string | null>(null); // null = still reading it from this phone
+  const [typed, setTyped] = useState('');
+  useEffect(() => { setName(loadName().trim()); }, []);
+
+  if (name === null) return <main className="screen dark" aria-busy="true" />;
+  if (!name) {
+    return (
+      <main className="screen light" style={{ paddingTop: 44 }}>
+        <h1>What should we call you?</h1>
+        <p>Other players see this name in room {code}.</p>
+        <label className="card">
+          <span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Your name</span>
+          <input className="name-input" style={{ width: '100%' }} value={typed} maxLength={14} placeholder="Tunde" autoFocus onChange={(e) => setTyped(e.target.value)} />
+        </label>
+        <button className="btn orange spacer" disabled={!typed.trim()} onClick={() => { saveName(typed.trim()); setName(typed.trim()); }}>Continue</button>
+      </main>
+    );
+  }
+  return <Connected code={code} name={name} create={create} />;
+}

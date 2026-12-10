@@ -75,7 +75,7 @@ function latestBids(state: GameState): Map<string, number> {
   return bids;
 }
 
-export function AuctionScreen({ state, colors, bots, send }: { state: GameState; colors: string[]; bots: boolean[]; send: (a: Action) => void }) {
+export function AuctionScreen({ state, colors, bots, labels = bots, send }: { state: GameState; colors: string[]; bots: boolean[]; labels?: boolean[]; send: (a: Action) => void }) {
   const [step, setStep] = useState(10);
   const a = state.auction!; const sq = BOARD[a.square]!;
   const bidder = state.players[a.toAct]!;
@@ -103,7 +103,7 @@ export function AuctionScreen({ state, colors, bots, send }: { state: GameState;
         {state.players.map((p, i) => p.bankrupt ? null : (
           <div className="row" key={p.id}>
             <Dot color={colors[i]!} />
-            <span style={{ flex: 1 }}>{p.name}{bots[i] ? ' (bot)' : ''}</span>
+            <span style={{ flex: 1 }}>{p.name}{labels[i] ? ' (bot)' : ''}</span>
             {a.passed.includes(i) ? <span className="tag">Passed</span> : <b>{bids.has(p.name) ? naira(bids.get(p.name)!) : '—'}</b>}
           </div>
         ))}

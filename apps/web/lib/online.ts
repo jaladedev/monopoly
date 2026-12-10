@@ -1,0 +1,128 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Action, ClientMsg, GameOptions, GameState, PublicLobby, RoomSeat, ServerMsg } from '@lagos/engine';
+
+/** Where the rooms Worker lives. Set NEXT_PUBLIC_ROOMS_URL in production (wss://…workers.dev). */
+export const ROOMS_URL = (process.env.NEXT_PUBLIC_ROOMS_URL ?? 'ws://localhost:8787').replace(/\/$/, '');
+
+// No 0/O or 1/I, so a code read aloud or typed from a screen is hard to get wrong.
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const CODE_LENGTH = 6;
+
+export function makeCode(): string {
+  const bytes = new Uint8Array(CODE_LENGTH);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+}
+
+/** Upper-case and strip anything that cannot be in a code. */
+export const cleanCode = (raw: string): string => raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
+export const isCode = (s: string): boolean => /^[A-Z0-9]{6}$/.test(s);
+
+/** The code in a scanned QR payload: our join link, or a bare code. */
+export function codeFromScan(text: string): string | null {
+  try { const c = cleanCode(new URL(text).searchParams.get('code') ?? ''); if (isCode(c)) return c; } catch { /* not a URL */ }
+  const c = cleanCode(text);
+  return isCode(c) && c.length === text.trim().length ? c : null;
+}
+
+export const joinLink = (code: string): string => `${window.location.origin}/join?code=${code}`;
+
+const NAME_KEY = 'lagos-tycoon:player-name';
+const tokenKey = (code: string) => `lagos-tycoon:room:${code}`;
+
+export function loadName(): string { try { return window.localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } }
+export function saveName(n: string): void { try { window.localStorage.setItem(NAME_KEY, n); } catch { /* ignore */ } }
+const loadToken = (code: string): string | undefined => { try { return window.localStorage.getItem(tokenKey(code)) ?? undefined; } catch { return undefined; } };
+const saveToken = (code: string, t: string): void => { try { window.localStorage.setItem(tokenKey(code), t); } catch { /* ignore */ } };
+export const forgetRoom = (code: string): void => { try { window.localStorage.removeItem(tokenKey(code)); } catch { /* ignore */ } };
+
+export type RoomError = Extract<ServerMsg, { t: 'error' }>;
+export interface RoomGame { state: GameState; seats: RoomSeat[] }
+export type Link = 'connecting' | 'open' | 'reconnecting';
+
+export interface RoomApi {
+  link: Link;
+  /** My member id once the room has welcomed me. */
+  me: number | null;
+  lobby: PublicLobby | null;
+  game: RoomGame | null;
+  /** Set when hosting moved to me; clear it with dismissHost. */
+  hostNotice: string | null;
+  /** A reason the room will not let me in. Final: no more retries. */
+  fatal: RoomError | null;
+  /** The latest non-final problem (not your turn, not everyone ready). */
+  problem: string | null;
+  setReady: (ready: boolean) => void;
+  start: (options?: GameOptions) => void;
+  act: (action: Action) => void;
+  dismissHost: () => void;
+}
+
+const FATAL = new Set<RoomError['code']>(['full', 'started', 'not_found']);
+
+/**
+ * Keep one WebSocket to a room. Rejoins with the saved token after a drop, so a phone that loses signal keeps its seat.
+ * `create` is only true for the player who made the room.
+ */
+export function useRoom(code: string, name: string, opts: { create?: boolean; color?: string } = {}): RoomApi {
+  const [link, setLink] = useState<Link>('connecting');
+  const [me, setMe] = useState<number | null>(null);
+  const [lobby, setLobby] = useState<PublicLobby | null>(null);
+  const [game, setGame] = useState<RoomGame | null>(null);
+  const [hostNotice, setHostNotice] = useState<string | null>(null);
+  const [fatal, setFatal] = useState<RoomError | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const meRef = useRef<number | null>(null);
+  const create = useRef(opts.create === true);
+  const color = useRef(opts.color);
+
+  useEffect(() => {
+    let closed = false;
+    let retry = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = false; // a final error: do not reconnect
+
+    const open = () => {
+      const ws = new WebSocket(`${ROOMS_URL}/room/${code}`);
+      wsRef.current = ws;
+      ws.onopen = () => {
+        retry = 0;
+        const hello: ClientMsg = { t: 'hello', name, color: color.current, token: loadToken(code), create: create.current };
+        ws.send(JSON.stringify(hello));
+      };
+      ws.onmessage = (ev) => {
+        let m: ServerMsg;
+        try { m = JSON.parse(String(ev.data)) as ServerMsg; } catch { return; }
+        switch (m.t) {
+          case 'welcome': saveToken(code, m.token); meRef.current = m.id; create.current = false; setMe(m.id); setLink('open'); break;
+          case 'lobby': setLobby(m.lobby); setProblem(null); break;
+          case 'state': setGame({ state: m.state, seats: m.seats }); setProblem(null); break;
+          case 'host': if (m.id === meRef.current) setHostNotice(m.name); break;
+          case 'error':
+            if (FATAL.has(m.code)) { stop = true; setFatal(m); ws.close(); } else setProblem(m.message);
+            break;
+        }
+      };
+      ws.onclose = () => {
+        if (closed || stop) return;
+        setLink('reconnecting');
+        retry += 1;
+        timer = setTimeout(open, Math.min(8000, 500 * 2 ** retry));
+      };
+    };
+    open();
+    return () => { closed = true; if (timer) clearTimeout(timer); wsRef.current?.close(); };
+  }, [code, name]);
+
+  const send = useCallback((m: ClientMsg) => { const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); }, []);
+  return {
+    link, me, lobby, game, hostNotice, fatal, problem,
+    setReady: (ready) => send({ t: 'ready', ready }),
+    start: (options) => send({ t: 'start', options }),
+    act: (action) => send({ t: 'act', action }),
+    dismissHost: () => setHostNotice(null),
+  };
+}
