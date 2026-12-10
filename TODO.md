@@ -33,4 +33,4 @@
 - [ ] One bot move per alarm so the UI can animate
 - [ ] Trade expiry and auction timers on the server (alarm)
 - [x] Seat tokens: random per player, never sent to other players (not signed; tie to Supabase auth later)
-- [ ] Idle rooms: delete lobby and game state after a day of nobody connected (alarm)
+- [x] Idle rooms: state is deleted 24 hours after the last person disconnects (alarm; `npm run e2e:idle`)

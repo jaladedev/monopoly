@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, setReady, takeover, toPublic } from '@lagos/engine';
+import { IDLE_MS, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, setReady, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
-interface Env { ROOM: DurableObjectNamespace<Room> }
+interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
 
 const CODE = /^\/room\/([A-Z0-9]{6})$/;
 const MAX_MESSAGE = 4000;
@@ -68,12 +68,25 @@ export class Room extends DurableObject<Env> {
   }
 
   /** One alarm, set for the next seat hold that runs out. */
-  private async schedule(l: LobbyData): Promise<void> {
-    const d = nextDeadline(l);
+  private idleMs = (): number => Number(this.env.IDLE_MS) || IDLE_MS;
+
+  /** Remember when anyone last did anything, so an abandoned room can be deleted. */
+  private async touch(): Promise<void> { await this.ctx.storage.put('lastActive', Date.now()); }
+
+  /** One alarm: the next seat hold to run out, or (with nobody connected) the end of the idle time. */
+  private async schedule(l: LobbyData, closing?: WebSocket): Promise<void> {
+    const open = this.ctx.getWebSockets().filter((s) => s !== closing).length;
+    const last = (await this.ctx.storage.get<number>('lastActive')) ?? Date.now();
+    const d = earliest(nextDeadline(l), open === 0 ? last + this.idleMs() : null);
     if (d === null) await this.ctx.storage.deleteAlarm(); else await this.ctx.storage.setAlarm(Math.max(d, Date.now() + 1));
   }
 
   async alarm(): Promise<void> {
+    const last = (await this.ctx.storage.get<number>('lastActive')) ?? 0;
+    if (this.ctx.getWebSockets().length === 0 && last + this.idleMs() <= Date.now()) {
+      await this.ctx.storage.deleteAll(); // the code is free again and the room reads as "not found"
+      return;
+    }
     const l = await this.lobby();
     if (expire(l, Date.now()).length) {
       const state = await this.ctx.storage.get<GameState>('state');
@@ -95,6 +108,7 @@ export class Room extends DurableObject<Env> {
     if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return;
     let msg: ClientMsg;
     try { msg = JSON.parse(raw) as ClientMsg; } catch { return; }
+    await this.touch();
     try {
       if (msg.t === 'hello') { await this.hello(ws, msg); return; }
       const id = this.idOf(ws);
@@ -175,7 +189,8 @@ export class Room extends DurableObject<Env> {
     const l = await this.lobby();
     const newHost = disconnect(l, id);
     await this.ctx.storage.put('lobby', l);
-    await this.schedule(l);
+    await this.touch();
+    await this.schedule(l, ws);
     if (newHost) this.everyone({ t: 'host', id: newHost.id, name: newHost.name });
     await this.broadcast(l);
   }

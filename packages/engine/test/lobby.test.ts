@@ -123,3 +123,13 @@ describe('seat hold', () => {
     expect(holdLeft(back, 99)).toBeNull();
   });
 });
+
+import { IDLE_MS, earliest } from '../src/lobby';
+
+describe('deadlines', () => {
+  it('picks the soonest deadline and ignores empty ones', () => {
+    expect(earliest(null, null)).toBeNull();
+    expect(earliest(500, null, 200)).toBe(200);
+    expect(IDLE_MS).toBeGreaterThan(SEAT_HOLD_MS);
+  });
+});

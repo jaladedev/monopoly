@@ -10,6 +10,8 @@ export const MIN_PLAYERS = 2;
 export const NAME_MAX = 14;
 /** How long a dropped player's seat is held before a bot plays it. */
 export const SEAT_HOLD_MS = 5 * 60 * 1000;
+/** A room nobody is connected to is deleted after this long. */
+export const IDLE_MS = 24 * 60 * 60 * 1000;
 
 export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean; bot: BotLevel | null; offlineSince: number | null }
 export interface LobbyData { members: Member[]; hostId: number | null; nextId: number; started: boolean }
@@ -150,3 +152,9 @@ export function botSeats(l: LobbyData, seatIds: number[]): Record<number, BotLev
 export function holdLeft(m: Member, now: number): number | null {
   return !m.connected && !m.bot && m.offlineSince !== null ? Math.max(0, m.offlineSince + SEAT_HOLD_MS - now) : null;
 }
+
+/** The soonest of several optional deadlines (ms epoch). */
+export const earliest = (...ts: (number | null)[]): number | null => {
+  const xs = ts.filter((t): t is number => t !== null);
+  return xs.length ? Math.min(...xs) : null;
+};
