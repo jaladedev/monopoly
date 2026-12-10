@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, MISSED_TURNS_LIMIT, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
+import { IDLE_MS, MISSED_TURNS_LIMIT, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
@@ -81,7 +81,13 @@ export class Room extends DurableObject<Env> {
    */
   private async gameDeadline(): Promise<number | null> {
     const state = await this.ctx.storage.get<GameState>('state');
-    const due = state ? dueAction(state) : null;
+    let due = state ? dueAction(state) : null;
+    if (state && due) {
+      // A player who is away is not on the clock: their seat follows the 5 minute hold instead, and they get a fresh clock when they return.
+      const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+      const who = (await this.lobby()).members.find((m) => m.id === seatIds[dueSeat(state)]);
+      if (who && !who.connected && !who.bot) due = null;
+    }
     if (!due) { await this.ctx.storage.delete('due'); return null; }
     const cur = await this.ctx.storage.get<{ key: string; at: number }>('due');
     if (cur?.key === due.key) return cur.at;

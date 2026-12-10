@@ -1,4 +1,4 @@
-import { timeoutAction } from './engine';
+import { actingPlayer, timeoutAction } from './engine';
 import type { Action, GameState } from './types';
 
 export const AUCTION_SECONDS = 12;
@@ -29,4 +29,9 @@ export function dueAction(s: GameState): Due | null {
   const action = timeoutAction(s);
   if (action && s.rules.turnSeconds) return { key: `turn:${s.turn}:${s.phase}:${s.log.length}`, ms: s.rules.turnSeconds * 1000, action };
   return null;
+}
+
+/** The seat a running clock is waiting on: the invited player in a trade, the bidder in an auction, else whoever's move it is. */
+export function dueSeat(s: GameState): number {
+  return s.phase === 'trade' && s.trade ? s.trade.to : actingPlayer(s);
 }

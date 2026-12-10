@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign, timeoutAction, dueAction } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable, resign, timeoutAction, dueAction, dueSeat } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -658,5 +658,16 @@ describe('game clocks (dueAction)', () => {
 
   it('stops when the game is over', () => {
     expect(dueAction(resign(createGame(['A', 'B'], 1, { turnSeconds: 30 }), 1))).toBeNull();
+  });
+});
+
+describe('dueSeat', () => {
+  it('names who the clock waits on', () => {
+    const s = base();
+    expect(dueSeat(s)).toBe(0);
+    const t = reduce(s, { type: 'PROPOSE_TRADE', to: 2, give: { cash: 10, squares: [], jailCards: 0 }, get: { cash: 0, squares: [], jailCards: 0 } });
+    expect(dueSeat(t)).toBe(2);
+    const a = base(); a.phase = 'auction'; a.auction = { square: 1, high: 0, highBidder: null, passed: [], toAct: 1 };
+    expect(dueSeat(a)).toBe(1);
   });
 });
