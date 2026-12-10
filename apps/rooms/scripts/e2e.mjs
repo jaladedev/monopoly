@@ -1,4 +1,6 @@
-const URL_ = process.env.ROOMS_URL ?? 'ws://localhost:8787/room/KQ7M2X'; // run: npm run dev:rooms, then npm run e2e -w @lagos/rooms
+const BASE = process.env.ROOMS_URL ?? 'ws://localhost:8787/room'; // run: npm run dev:rooms, then npm run e2e -w @lagos/rooms
+const rand = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+const URL_ = `${BASE}/${rand()}`; // fresh room every run
 const client = (label) => new Promise((resolve) => {
   const ws = new WebSocket(URL_); const log = []; const c = { ws, log, label };
   ws.onmessage = (e) => { const m = JSON.parse(e.data); log.push(m); if (m.t === 'welcome') c.id = m.id, c.token = m.token; };
@@ -48,4 +50,32 @@ ok(back.id === g1.id && last(back, 'state')?.seats[1].connected === true, 'guest
 // host drops -> hosting moves
 host.ws.close(); await wait(400);
 ok(last(back, 'host')?.id === back.id, 'hosting moved to remaining player');
+
+// --- seat hold and bot takeover (room 2) ---
+const URL2 = `${BASE}/${rand()}`;
+const client2 = (label) => new Promise((resolve) => {
+  const ws = new WebSocket(URL2); const log = []; const c = { ws, log, label };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); log.push(m); if (m.t === 'welcome') c.id = m.id, c.token = m.token; };
+  ws.onopen = () => resolve(c);
+  c.send = (m) => ws.send(JSON.stringify(m));
+});
+const h = await client2('h'); h.send({ t: 'hello', name: 'Tunde', create: true });
+const p2 = await client2('p2'); p2.send({ t: 'hello', name: 'Amaka' }); await wait(300);
+p2.send({ t: 'ready', ready: true }); await wait(200);
+h.send({ t: 'start' }); await wait(300);
+p2.send({ t: 'bot', id: h.id }); await wait(200);
+ok(last(p2, 'error')?.code === 'not_host', 'guest cannot call a bot');
+h.send({ t: 'bot', id: p2.id }); await wait(200);
+ok(last(h, 'error')?.code === 'unknown_member', 'cannot replace an online player');
+h.ws.close(); await wait(400);
+const s1 = last(p2, 'state');
+ok(s1.seats[0].connected === false && s1.seats[0].holdLeft > 0, 'offline seat shows hold time (' + s1.seats[0].holdLeft + ' ms)');
+ok(s1.hostId === p2.id, 'state carries the new host');
+const turnBefore = s1.state.log.length;
+p2.send({ t: 'bot', id: h.id }); await wait(500);
+const s2 = last(p2, 'state');
+ok(s2.seats[0].bot === true && s2.seats[0].holdLeft === null, 'seat now bot-controlled');
+ok(s2.state.log.length > turnBefore, 'bot played the offline player\'s turn');
+const h2 = await client2('h2'); h2.send({ t: 'hello', name: 'x', token: h.token }); await wait(300);
+ok(last(h2, 'state')?.seats[0].bot === false && last(h2, 'state')?.seats[0].connected === true, 'returning player takes the seat back from the bot');
 process.exit(process.exitCode ?? 0);

@@ -82,3 +82,44 @@ describe('lobby', () => {
     expect(toPublic(l, 'KQ7M2X').members[0]!.host).toBe(true);
   });
 });
+
+import { SEAT_HOLD_MS, botSeats, expire, holdLeft, nextDeadline, takeover } from '../src/lobby';
+
+describe('seat hold', () => {
+  const started = () => {
+    const l = emptyLobby();
+    const a = add(l, 'Tunde'); const b = add(l, 'Amaka', 'secret');
+    l.started = true;
+    return { l, a, b };
+  };
+
+  it('holds a dropped seat, then gives it to a bot when the time is up', () => {
+    const { l, b } = started();
+    disconnect(l, b.id, 1000);
+    expect(nextDeadline(l)).toBe(1000 + SEAT_HOLD_MS);
+    expect(holdLeft(b, 1000 + 1000)).toBe(SEAT_HOLD_MS - 1000);
+    expect(expire(l, 1000 + SEAT_HOLD_MS - 1)).toHaveLength(0);
+    expect(expire(l, 1000 + SEAT_HOLD_MS).map((m) => m.id)).toEqual([b.id]);
+    expect(botSeats(l, [l.members[0]!.id, b.id])).toEqual({ 1: 'balanced' });
+    expect(nextDeadline(l)).toBeNull();
+  });
+
+  it('lets only the host call a bot in, and only for an offline player', () => {
+    const { l, a, b } = started();
+    expect(() => takeover(l, a.id, b.id)).toThrowError(expect.objectContaining({ code: 'unknown_member' }));
+    disconnect(l, b.id, 5);
+    expect(() => takeover(l, b.id, b.id)).toThrowError(expect.objectContaining({ code: 'not_host' }));
+    takeover(l, a.id, b.id, 'cautious');
+    expect(b.bot).toBe('cautious');
+  });
+
+  it('gives the seat back to a player who returns', () => {
+    const { l, b } = started();
+    disconnect(l, b.id, 5);
+    takeover(l, l.hostId!, b.id);
+    const back = join(l, { token: 'secret' }, 'x').member;
+    expect(back.bot).toBeNull();
+    expect(back.offlineSince).toBeNull();
+    expect(holdLeft(back, 99)).toBeNull();
+  });
+});

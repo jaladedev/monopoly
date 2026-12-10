@@ -22,15 +22,17 @@ function Connected({ code, name, create }: { code: string; name: string; create:
   const { game, me, lobby } = room;
 
   // Keep these stable: Game re-syncs whenever they change.
-  const seats = useMemo<SeatConfig[] | null>(() => game?.seats.map((s) => ({ name: s.name, color: s.color, bot: null })) ?? null, [game?.seats]);
+  const seats = useMemo<SeatConfig[] | null>(() => game?.seats.map((s) => ({ name: s.name, color: s.color, bot: s.bot ? 'balanced' : null })) ?? null, [game?.seats]);
   const connected = useMemo(() => game?.seats.map((s) => s.connected), [game?.seats]);
+  // Hold times arrive as "ms left"; count down from when they arrived so a wrong phone clock does not matter.
+  const holdUntil = useMemo(() => game?.seats.map((s) => (s.holdLeft === null ? null : Date.now() + s.holdLeft)), [game?.seats]);
 
   if (room.fatal) return <RoomProblem error={room.fatal} code={code} />;
   if (room.hostNotice !== null) return <NewHostScreen onClose={room.dismissHost} />;
 
   const viewer = game ? game.seats.findIndex((s) => s.id === me) : -1;
   if (game && seats && viewer >= 0) {
-    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem }} />;
+    return <Game remote={{ state: game.state, seats, viewer, send: room.act, connected, problem: room.problem, holdUntil, isHost: game.seats[viewer]!.id === game.hostId, onBot: (seat) => room.letBot(game.seats[seat]!.id) }} />;
   }
   if (lobby && me !== null) {
     return <LobbyScreen lobby={lobby} me={me} reconnecting={room.link === 'reconnecting'} problem={room.problem}

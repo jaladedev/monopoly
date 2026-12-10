@@ -232,6 +232,23 @@ export function RoomProblem({ error, code }: { error: RoomError; code: string })
   );
 }
 
+const clock = (ms: number): string => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+
+/** Shown in place of the turn controls while the player whose turn it is has dropped (the Reconnect design). */
+export function OfflineNotice({ name, until, isHost, onBot }: { name: string; until: number; isHost: boolean; onBot: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const left = Math.max(0, until - now);
+  return (
+    <div className="card" role="status" style={{ color: 'var(--ink)' }}>
+      <b>{name} disconnected</b>
+      <span className="sub" style={{ marginTop: 4 }}>Their seat is held for {clock(left)}. A bot plays if they don’t come back.</span>
+      <p style={{ marginTop: 8 }}>Waiting for {name} to play.</p>
+      {isHost && <button className="btn orange small" style={{ marginTop: 10 }} onClick={onBot}>Let a bot play</button>}
+    </div>
+  );
+}
+
 /** Shown to the player hosting moves to (the New host design). */
 export function NewHostScreen({ previous, onClose }: { previous?: string; onClose: () => void }) {
   return (

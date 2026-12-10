@@ -123,3 +123,29 @@ describe('online game view', () => {
     expect(screen.getByText(/Amaka \(offline\)/)).toBeTruthy();
   });
 });
+
+import { OfflineNotice } from '@/components/screens/Online';
+
+describe('reconnect notice', () => {
+  it('shows the hold countdown and lets only the host call a bot', () => {
+    vi.useFakeTimers(); vi.setSystemTime(0);
+    const onBot = vi.fn();
+    const { rerender } = render(<OfflineNotice name="Amaka" until={272_000} isHost onBot={onBot} />);
+    expect(screen.getByText('Amaka disconnected')).toBeTruthy();
+    expect(screen.getByText(/held for 4:32/)).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(screen.getByText(/held for 4:30/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Let a bot play'));
+    expect(onBot).toHaveBeenCalled();
+    rerender(<OfflineNotice name="Amaka" until={272_000} isHost={false} onBot={onBot} />);
+    expect(screen.queryByText('Let a bot play')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('replaces the waiting line in an online game when the player on turn is offline', () => {
+    const state = createGame(['Tunde', 'Amaka'], 7);
+    const seats = [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Amaka', color: '#D4468B', bot: null }];
+    render(<Game remote={{ state, seats, viewer: 1, send: vi.fn(), connected: [false, true], holdUntil: [Date.now() + 60_000, null], isHost: true, onBot: vi.fn() }} />);
+    expect(screen.getByText('Tunde disconnected')).toBeTruthy();
+  });
+});

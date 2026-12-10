@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { LobbyError, assertCanStart, canAct, createGame, disconnect, emptyLobby, join, reduce, setReady, toPublic } from '@lagos/engine';
+import { LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, reduce, setReady, takeover, toPublic } from '@lagos/engine';
 import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room> }
@@ -55,16 +55,40 @@ export class Room extends DurableObject<Env> {
   private seatsOf(l: LobbyData, seatIds: number[]): RoomSeat[] {
     return seatIds.map((id) => {
       const m = l.members.find((x) => x.id === id)!;
-      return { id, name: m.name, color: m.color, connected: m.connected };
+      return { id, name: m.name, color: m.color, connected: m.connected, bot: !!m.bot, holdLeft: holdLeft(m, Date.now()) };
     });
   }
 
   /** Tell everyone where things stand: the lobby before the start, the game after. */
+  /** Bots play any seat they hold until a human has to act. */
+  private async drive(l: LobbyData, state: GameState): Promise<GameState> {
+    const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
+    const bots = botSeats(l, seatIds);
+    return Object.keys(bots).length ? playBots(state, bots).state : state;
+  }
+
+  /** One alarm, set for the next seat hold that runs out. */
+  private async schedule(l: LobbyData): Promise<void> {
+    const d = nextDeadline(l);
+    if (d === null) await this.ctx.storage.deleteAlarm(); else await this.ctx.storage.setAlarm(Math.max(d, Date.now() + 1));
+  }
+
+  async alarm(): Promise<void> {
+    const l = await this.lobby();
+    if (expire(l, Date.now()).length) {
+      const state = await this.ctx.storage.get<GameState>('state');
+      if (state) await this.ctx.storage.put('state', await this.drive(l, state));
+      await this.ctx.storage.put('lobby', l);
+    }
+    await this.schedule(l);
+    await this.broadcast(l);
+  }
+
   private async broadcast(l: LobbyData): Promise<void> {
     if (!l.started) { this.everyone({ t: 'lobby', lobby: toPublic(l, this.code) }); return; }
     const state = await this.ctx.storage.get<GameState>('state');
     const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
-    if (state) this.everyone({ t: 'state', state, seats: this.seatsOf(l, seatIds) });
+    if (state) this.everyone({ t: 'state', state, seats: this.seatsOf(l, seatIds), hostId: l.hostId });
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -100,7 +124,14 @@ export class Room extends DurableObject<Env> {
           return;
         }
         // TODO: pace bots/auto-moves with an alarm per move so the UI can animate each action.
-        await this.ctx.storage.put('state', reduce(state, action));
+        await this.ctx.storage.put('state', await this.drive(l, reduce(state, action)));
+        await this.broadcast(l);
+      } else if (msg.t === 'bot') {
+        takeover(l, id, msg.id);
+        const state = await this.ctx.storage.get<GameState>('state');
+        if (state) await this.ctx.storage.put('state', await this.drive(l, state));
+        await this.ctx.storage.put('lobby', l);
+        await this.schedule(l);
         await this.broadcast(l);
       }
     } catch (e) {
@@ -124,6 +155,7 @@ export class Room extends DurableObject<Env> {
     }
     ws.serializeAttachment({ id: member.id });
     await this.ctx.storage.put('lobby', l);
+    await this.schedule(l);
     this.send(ws, { t: 'welcome', id: member.id, token: member.token });
     await this.broadcast(l);
   }
@@ -143,6 +175,7 @@ export class Room extends DurableObject<Env> {
     const l = await this.lobby();
     const newHost = disconnect(l, id);
     await this.ctx.storage.put('lobby', l);
+    await this.schedule(l);
     if (newHost) this.everyone({ t: 'host', id: newHost.id, name: newHost.name });
     await this.broadcast(l);
   }

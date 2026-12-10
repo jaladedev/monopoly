@@ -7,15 +7,17 @@ export type ClientMsg =
   | { t: 'hello'; name: string; color?: string; token?: string; create?: boolean }
   | { t: 'ready'; ready: boolean }
   | { t: 'start'; options?: Pick<GameOptions, 'startCash' | 'jackpot' | 'auctionOnDecline' | 'buildEvenly'> }
-  | { t: 'act'; action: Action };
+  | { t: 'act'; action: Action }
+  /** Host only: let a bot play an offline player's seat now. */
+  | { t: 'bot'; id: number };
 
 /** Who sits where once the game has started: index in this list is the engine seat. */
-export interface RoomSeat { id: number; name: string; color: string; connected: boolean }
+export interface RoomSeat { id: number; name: string; color: string; connected: boolean; bot: boolean; /** ms of seat hold left when offline, else null */ holdLeft: number | null }
 
 /** Messages a room sends to browsers. */
 export type ServerMsg =
   | { t: 'welcome'; id: number; token: string }
   | { t: 'lobby'; lobby: PublicLobby }
-  | { t: 'state'; state: GameState; seats: RoomSeat[] }
+  | { t: 'state'; state: GameState; seats: RoomSeat[]; hostId: number | null }
   | { t: 'host'; id: number; name: string }
   | { t: 'error'; code: LobbyErrorCode | 'bad_request' | 'not_your_turn' | 'no_game' | 'not_found'; message: string };

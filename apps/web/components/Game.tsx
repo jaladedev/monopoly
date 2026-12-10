@@ -15,6 +15,7 @@ import { DeckScreen, LogScreen, PauseScreen } from './screens/Menu';
 import { BuildScreen, DeedScreen, PortfolioScreen, PortfolioSplit } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
 import { Alert } from './screens/ui';
+import { OfflineNotice } from './screens/Online';
 import { ownedBy } from '@/lib/trade';
 import { stepBot } from '@/lib/bot-step';
 import { naira } from '@/lib/geo';
@@ -47,6 +48,11 @@ export interface RemoteGame {
   connected?: boolean[];
   /** A problem the room reported, shown like a local error. */
   problem?: string | null;
+  /** Per seat: when the seat hold runs out (ms epoch) for a player who is offline, else null. */
+  holdUntil?: (number | null)[];
+  isHost?: boolean;
+  /** Host: let a bot play this seat. */
+  onBot?: (seat: number) => void;
 }
 
 export default function Game({ remote }: { remote?: RemoteGame } = {}) {
@@ -277,7 +283,9 @@ export default function Game({ remote }: { remote?: RemoteGame } = {}) {
         <Alert text={toast} />
 
         {settling ? null : botActing
-          ? <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>
+          ? (remote?.holdUntil?.[seat] != null
+            ? <OfflineNotice name={acting.name} until={remote.holdUntil[seat]!} isHost={!!remote.isHost} onBot={() => remote.onBot?.(seat)} />
+            : <p style={{ textAlign: 'center' }}>{acting.name} is playing…</p>)
           : <Controls state={state} seat={seat} send={send} onManage={() => setPanel({ kind: 'portfolio' })} onTrade={() => setPanel({ kind: 'trade', draft: null })} />}
       </div>
     </main>

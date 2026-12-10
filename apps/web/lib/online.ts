@@ -39,7 +39,7 @@ const saveToken = (code: string, t: string): void => { try { window.localStorage
 export const forgetRoom = (code: string): void => { try { window.localStorage.removeItem(tokenKey(code)); } catch { /* ignore */ } };
 
 export type RoomError = Extract<ServerMsg, { t: 'error' }>;
-export interface RoomGame { state: GameState; seats: RoomSeat[] }
+export interface RoomGame { state: GameState; seats: RoomSeat[]; hostId: number | null }
 export type Link = 'connecting' | 'open' | 'reconnecting';
 
 export interface RoomApi {
@@ -57,6 +57,8 @@ export interface RoomApi {
   setReady: (ready: boolean) => void;
   start: (options?: GameOptions) => void;
   act: (action: Action) => void;
+  /** Host only: let a bot play an offline player's seat now. */
+  letBot: (id: number) => void;
   dismissHost: () => void;
 }
 
@@ -99,7 +101,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; co
         switch (m.t) {
           case 'welcome': saveToken(code, m.token); meRef.current = m.id; create.current = false; setMe(m.id); setLink('open'); break;
           case 'lobby': setLobby(m.lobby); setProblem(null); break;
-          case 'state': setGame({ state: m.state, seats: m.seats }); setProblem(null); break;
+          case 'state': setGame({ state: m.state, seats: m.seats, hostId: m.hostId }); setProblem(null); break;
           case 'host': if (m.id === meRef.current) setHostNotice(m.name); break;
           case 'error':
             if (FATAL.has(m.code)) { stop = true; setFatal(m); ws.close(); } else setProblem(m.message);
@@ -123,6 +125,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; co
     setReady: (ready) => send({ t: 'ready', ready }),
     start: (options) => send({ t: 'start', options }),
     act: (action) => send({ t: 'act', action }),
+    letBot: (id) => send({ t: 'bot', id }),
     dismissHost: () => setHostNotice(null),
   };
 }

@@ -56,7 +56,7 @@ Players meet in a room on the Cloudflare Worker (`apps/rooms`). Protocol types a
 
 - `/online` creates a room (random 6 character code) or goes to `/join`; `/join` scans the host's QR code (browsers with `BarcodeDetector`, camera only starts on tap) or takes a typed code; `/room/CODE` is the lobby and then the game.
 - The first player in is the host. Guests tap Ready; the host picks cash and rules and starts. 2 to 6 players. The server picks the dice seed.
-- A player gets a random token on joining, saved in `localStorage`, so a dropped phone rejoins its seat. If the host leaves, hosting passes to the next player online (the new host sees a notice).
+- A player gets a random token on joining, saved in `localStorage`, so a dropped phone rejoins its seat. If someone drops mid-game their seat is held for 5 minutes (`SEAT_HOLD_MS`); if they are not back, a bot plays it (a Durable Object alarm), or the host taps Let a bot play. They get the seat back when they return. If the host leaves, hosting passes to the next player online (the new host sees a notice).
 - `Game` takes an optional `remote` prop: moves go to the room and every new state comes back. Only the player whose turn it is gets controls.
 - Set `NEXT_PUBLIC_ROOMS_URL` (for example `wss://lagos-tycoon-rooms.<you>.workers.dev`) for the web app; it defaults to `ws://localhost:8787`.
 - Try it: `npm run dev:rooms`, then `npm run e2e -w @lagos/rooms` (joins, ready, start, turn checks, reconnect, host handover), and `npm run dev:web` in a second terminal.

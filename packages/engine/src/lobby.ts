@@ -2,12 +2,16 @@
  * Room lobby rules, kept pure so the Durable Object stays thin and these can be unit tested.
  * Members have a stable `id` (never reused in a room). Seats are assigned from the member order when the game starts.
  */
+import type { BotLevel } from './bots';
+
 export const PLAYER_COLORS = ['#0B6B3A', '#D4468B', '#F28C28', '#7EC8E3', '#2D4F9E', '#D9342B'];
 export const MAX_PLAYERS = 6;
 export const MIN_PLAYERS = 2;
 export const NAME_MAX = 14;
+/** How long a dropped player's seat is held before a bot plays it. */
+export const SEAT_HOLD_MS = 5 * 60 * 1000;
 
-export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean }
+export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean; bot: BotLevel | null; offlineSince: number | null }
 export interface LobbyData { members: Member[]; hostId: number | null; nextId: number; started: boolean }
 
 /** What clients see. Never includes tokens. */
@@ -47,7 +51,7 @@ export interface JoinResult { member: Member; reconnected: boolean }
 export function join(l: LobbyData, hello: { name?: unknown; color?: unknown; token?: unknown }, newToken: string): JoinResult {
   if (typeof hello.token === 'string') {
     const m = l.members.find((x) => x.token === hello.token);
-    if (m) { m.connected = true; return { member: m, reconnected: true }; }
+    if (m) { m.connected = true; m.offlineSince = null; m.bot = null; return { member: m, reconnected: true }; }
   }
   if (l.started) throw new LobbyError('started', 'That game has already started.');
   if (l.members.length >= MAX_PLAYERS) throw new LobbyError('full', 'This room is full.');
@@ -58,6 +62,8 @@ export function join(l: LobbyData, hello: { name?: unknown; color?: unknown; tok
     token: newToken,
     ready: false,
     connected: true,
+    bot: null,
+    offlineSince: null,
   };
   l.members.push(member);
   if (l.hostId === null) { l.hostId = member.id; member.ready = true; }
@@ -80,7 +86,7 @@ function successor(l: LobbyData, leavingId: number): Member | undefined {
  * A socket closed. Before the game starts the player leaves the room; once it has started their seat is kept
  * (marked offline) so they can reconnect with their token. Returns the new host when hosting moved.
  */
-export function disconnect(l: LobbyData, id: number): Member | null {
+export function disconnect(l: LobbyData, id: number, now: number = Date.now()): Member | null {
   const m = l.members.find((x) => x.id === id);
   if (!m) return null;
   let next: Member | null = null;
@@ -90,7 +96,7 @@ export function disconnect(l: LobbyData, id: number): Member | null {
     l.hostId = next ? next.id : (l.started ? id : null);
     if (next) next.ready = true;
   }
-  if (l.started) m.connected = false;
+  if (l.started) { m.connected = false; m.offlineSince = now; }
   else l.members = l.members.filter((x) => x.id !== id);
   if (!l.started && l.members.length === 0) l.hostId = null;
   return next;
@@ -109,3 +115,38 @@ export const toPublic = (l: LobbyData, code: string): PublicLobby => ({
   code, max: MAX_PLAYERS, started: l.started,
   members: l.members.map((m) => ({ id: m.id, name: m.name, color: m.color, ready: m.ready, connected: m.connected, host: m.id === l.hostId })),
 });
+
+/** Host hands an offline player's seat to a bot now. */
+export function takeover(l: LobbyData, byId: number, targetId: number, level: BotLevel = 'balanced'): void {
+  if (byId !== l.hostId) throw new LobbyError('not_host', 'Only the host can do that.');
+  const m = l.members.find((x) => x.id === targetId);
+  if (!m || !l.started || m.connected) throw new LobbyError('unknown_member', 'That player is online.');
+  m.bot = level;
+}
+
+/** Bots take the seats of players who stayed offline past the hold. Returns who changed. */
+export function expire(l: LobbyData, now: number): Member[] {
+  const out: Member[] = [];
+  for (const m of l.members) {
+    if (l.started && !m.connected && !m.bot && m.offlineSince !== null && m.offlineSince + SEAT_HOLD_MS <= now) { m.bot = 'balanced'; out.push(m); }
+  }
+  return out;
+}
+
+/** When the next held seat runs out (ms epoch), or null. */
+export function nextDeadline(l: LobbyData): number | null {
+  const ds = l.members.filter((m) => l.started && !m.connected && !m.bot && m.offlineSince !== null).map((m) => m.offlineSince! + SEAT_HOLD_MS);
+  return ds.length ? Math.min(...ds) : null;
+}
+
+/** Bot levels by engine seat, for playBots. */
+export function botSeats(l: LobbyData, seatIds: number[]): Record<number, BotLevel> {
+  const out: Record<number, BotLevel> = {};
+  seatIds.forEach((id, seat) => { const m = l.members.find((x) => x.id === id); if (m?.bot) out[seat] = m.bot; });
+  return out;
+}
+
+/** Milliseconds of hold left for a player who is offline and not yet replaced. */
+export function holdLeft(m: Member, now: number): number | null {
+  return !m.connected && !m.bot && m.offlineSince !== null ? Math.max(0, m.offlineSince + SEAT_HOLD_MS - now) : null;
+}

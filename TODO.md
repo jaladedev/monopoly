@@ -24,8 +24,10 @@
 - [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
 - [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
 - [ ] Public room list on the Online screen (needs a registry Durable Object)
-- [ ] In-game chat, reconnect screen (seat hold countdown, bot fills in after 2 missed turns), profile and sign in
-- [ ] Leave room mid-game: a way to resign, and a bot or skip for a player who stays offline
+- [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning
+- [ ] Reconnect: bot after 2 missed turns instead of a timer; pause the turn timers while a player is away
+- [ ] In-game chat, profile and sign in
+- [ ] Leave room mid-game: a way to resign
 
 ## Room server
 - [ ] One bot move per alarm so the UI can animate
