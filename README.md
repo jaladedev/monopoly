@@ -6,7 +6,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 - `packages/engine`: pure TypeScript game rules (deterministic reducer). Runs on the server, offline in the app, and for bots.
 - `apps/rooms`: Cloudflare Worker + Durable Object (one per room, WebSocket hibernation).
-- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Host, Join and Online are shown as coming soon.
+- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Card deck, Free Parking, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Host, Join and Online are shown as coming soon.
 
 ## Run
 

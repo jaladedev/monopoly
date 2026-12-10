@@ -188,7 +188,7 @@ describe('pass and play flow', () => {
     const click = (re: RegExp) => { const b = screen.queryAllByRole('button').find((x) => re.test(x.textContent ?? '') && !(x as HTMLButtonElement).disabled); if (b) { fireEvent.click(b); return true; } return false; };
     for (let n = 0; n < 600 && read().state.round < 6 && read().state.phase !== 'over'; n++) {
       const dlg = screen.queryByRole('dialog');
-      if (dlg) { expect(dlg.textContent).toMatch(/Tunde/); click(/^(Okay|Keep card|Continue|Collect ₦|Pay rent|Watch the rest)/); continue; }
+      if (dlg) { expect(dlg.textContent).toMatch(/Tunde/); click(/^(Okay|Keep card|Continue|Collect ₦|Pay rent|Watch the rest|End turn)/); continue; }
       if (!(click(/^(Roll|Wait)/) || click(/^(Buy|Send to auction|Auction)/) || click(/^End turn/) || click(/^Pass$/) || click(/^Pay ₦/) || click(/^Reject/) || click(/^Declare/) || click(/^Mortgage$/))) act(() => { vi.advanceTimersByTime(900); });
     }
     expect(read().state.round >= 6 || read().state.phase === 'over').toBe(true);

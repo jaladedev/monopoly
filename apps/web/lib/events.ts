@@ -8,6 +8,7 @@ export type GameEvent =
   | { kind: 'tax'; seat: number; name: string; amount: number }
   | { kind: 'go'; seat: number; amount: number; balance: number; round: number }
   | { kind: 'jackpot'; seat: number; amount: number; balance: number }
+  | { kind: 'park'; seat: number }
   | { kind: 'jail'; seat: number }
   | { kind: 'rent'; seat: number; place: string; owner: string; amount: number; balance: number }
   | { kind: 'bankrupt'; seat: number; to: string | null; owed: number; cash: number; properties: number; left: number };
@@ -43,6 +44,8 @@ export function detectEvent(prev: GameState, next: GameState): GameEvent | null 
   if (find(new RegExp(`^${n} (goes to jail|rolled three doubles)`))) return { kind: 'jail', seat };
   const jack = find(new RegExp(`^${n} wins the ₦(\\d+) Free Parking jackpot`));
   if (jack) return { kind: 'jackpot', seat, amount: Number(jack[1]), balance: me.cash };
+  // Landing on Free Parking with nothing to collect (no jackpot, or an empty pot).
+  if (prev.phase === 'roll' && next.phase === 'end' && !me.inJail && BOARD[me.pos]!.kind === 'park' && prev.players[seat]!.pos !== me.pos) return { kind: 'park', seat };
   const rent = find(new RegExp(`^${n} pays ₦(\\d+) rent to (.+)$`));
   if (rent && next.phase !== 'debt') {
     const sq = BOARD[me.pos]!; const houses = next.holdings[me.pos]?.houses ?? 0;

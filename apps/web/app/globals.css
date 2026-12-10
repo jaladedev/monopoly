@@ -176,3 +176,4 @@ html[data-large-text='on'] .screen { zoom: 1.14; }
 html[data-reduce-motion='on'] .dice.rolling .die { animation: none; }
 html[data-reduce-motion='on'] .token { transition: none; }
 html[data-reduce-motion='on'] button { transition: none; }
+.park-badge { width: 72px; height: 72px; border-radius: 16px; background: #2D4F9E; color: #fff; font-family: var(--display); font-weight: 700; font-size: 44px; display: inline-flex; align-items: center; justify-content: center; }

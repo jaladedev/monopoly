@@ -13,7 +13,8 @@
 
 ## Screens still to build
 - [x] Rules, settings, pause, game log, tutorial, resume, bot difficulty, language, accessibility, splash (offline set)
-- [ ] Card deck, Free Parking (no jackpot) and tablet layouts
+- [x] Card deck (from the pause menu) and Free Parking (nothing to collect)
+- [ ] Tablet layouts (board, trade, properties)
 - [ ] Sound effects (the Sound toggle is saved but nothing plays yet)
 - [ ] Translations (Language choice is saved; only English text exists)
 - [ ] Screen reader hints and Data saver are saved but not used yet

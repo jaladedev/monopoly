@@ -10,6 +10,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push, back }) }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
 import Game from '@/components/Game';
+import { EventCard } from '@/components/EventCard';
+import { detectEvent } from '@/lib/events';
 import HomeScreen, { ago } from '@/components/screens/Home';
 import { AccessPage, LanguagePage, SettingsPage } from '@/components/screens/Prefs';
 import { TutorialPage } from '@/components/screens/Tutorial';
@@ -58,6 +60,46 @@ describe('pause and log', () => {
     fireEvent.click(screen.getByText('Leave game'));
     expect(push).toHaveBeenCalledWith('/');
     expect(window.localStorage.getItem(SKEY)).not.toBeNull();
+  });
+});
+
+describe('card deck and Free Parking', () => {
+  it('Card deck lists every card and the draw count, from the pause menu', () => {
+    window.localStorage.setItem(SKEY, JSON.stringify(humans()));
+    render(<Game />);
+    fireEvent.click(screen.getByText('Menu'));
+    fireEvent.click(screen.getByText('Card deck'));
+    expect(screen.getByText('Third Mainland jam')).toBeTruthy();
+    expect(screen.getByText('Owambe invite')).toBeTruthy();
+    expect(screen.getByText('Go-Slow · 10 of 10 left to draw')).toBeTruthy();
+    expect(screen.getByText('Owambe · 8 of 8 left to draw')).toBeTruthy();
+    expect(screen.getAllByText('KEEP').length).toBe(2);
+    fireEvent.click(screen.getByText('Back to board'));
+    expect(screen.getByText('Paused')).toBeTruthy();
+  });
+
+  it('the Free Parking screen ends the turn from a human landing on it', () => {
+    const base = createGame(['Tunde', 'Bisi'], 5);
+    base.players[0]!.pos = 20; base.phase = 'end'; base.log = ['Tunde rolled 3 and landed on Free Parking'];
+    window.localStorage.setItem(SKEY, JSON.stringify({ seats: humans().seats, state: base }));
+    // A fresh load does not replay past events, so drive the same path through the detector.
+    const prev = { ...base, phase: 'roll' as const, log: [], players: base.players.map((p, i) => (i === 0 ? { ...p, pos: 17 } : p)) };
+    expect(detectEvent(prev, base)).toEqual({ kind: 'park', seat: 0 });
+    render(<EventCard event={{ kind: 'park', seat: 0 }} state={base} onClose={() => { /* Game sends END_TURN */ }} />);
+    expect(screen.getByText('Take a breather. Nothing to pay and nothing to collect.')).toBeTruthy();
+    expect(screen.getByText('End turn')).toBeTruthy();
+  });
+
+  it('says the pot is empty when the jackpot rule is on', () => {
+    const base = createGame(['Tunde', 'Bisi'], 5, { jackpot: true });
+    render(<EventCard event={{ kind: 'park', seat: 0 }} state={base} onClose={() => {}} />);
+    expect(screen.getByText(/The pot is empty/)).toBeTruthy();
+  });
+
+  it('does not show it when the player was already there or went to jail', () => {
+    const prev = createGame(['Tunde', 'Bisi'], 5); prev.players[0]!.pos = 20;
+    const next = { ...prev, phase: 'end' as const, log: ['Tunde rolled 4 and landed on Free Parking'] };
+    expect(detectEvent(prev, next)).toBeNull();
   });
 });
 

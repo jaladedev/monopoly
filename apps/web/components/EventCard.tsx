@@ -77,6 +77,19 @@ function view(e: GameEvent, state: GameState): View {
           </div>
         ),
       };
+    case 'park':
+      return {
+        tone: 'light', eyebrow: `${name} landed on`, title: 'Free Parking', button: 'End turn',
+        body: (
+          <div className="card center" style={{ padding: 30 }}>
+            <div className="park-badge" aria-hidden="true">P</div>
+            <h2 style={{ marginTop: 14 }}>Free Parking</h2>
+            <p style={{ marginTop: 8, fontSize: 16 }}>
+              {state.rules.jackpot ? 'The pot is empty. Taxes and fines build it, so check back later.' : 'Take a breather. Nothing to pay and nothing to collect.'}
+            </p>
+          </div>
+        ),
+      };
     case 'jail':
       return {
         tone: 'dark', eyebrow: 'Alausa checkpoint', title: `${name} goes to jail`, button: 'Okay',

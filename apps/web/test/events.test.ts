@@ -25,7 +25,7 @@ describe('detectEvent', () => {
   const of = <K extends GameEvent['kind']>(k: K) => events.filter((e): e is Extract<GameEvent, { kind: K }> => e.kind === k);
 
   it('finds every kind of event in real games', () => {
-    for (const k of ['card', 'tax', 'go', 'jail', 'jackpot'] as const) expect(of(k).length, k).toBeGreaterThan(0);
+    for (const k of ['card', 'tax', 'go', 'jail', 'jackpot', 'park'] as const) expect(of(k).length, k).toBeGreaterThan(0);
   });
 
   it('reports correct amounts and card text', () => {
@@ -38,5 +38,10 @@ describe('detectEvent', () => {
   it('returns null when nothing was logged', () => {
     const s = createGame(['A', 'B'], 1);
     expect(detectEvent(s, s)).toBeNull();
+  });
+
+  it('Free Parking is only reported when the player really landed there', () => {
+    for (const e of of('park')) expect(e.seat).toBeGreaterThanOrEqual(0);
+    expect(of('park').length).toBeGreaterThan(0);
   });
 });

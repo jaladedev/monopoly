@@ -11,7 +11,7 @@ import { Dice } from './Dice';
 import { EventCard } from './EventCard';
 import { AuctionScreen, BuyScreen, GoSlowScreen, JailScreen, RaiseCashScreen, TaxScreen, TradeReviewScreen } from './screens/Decisions';
 import { GameOverScreen } from './screens/GameOver';
-import { LogScreen, PauseScreen } from './screens/Menu';
+import { DeckScreen, LogScreen, PauseScreen } from './screens/Menu';
 import { BuildScreen, DeedScreen, PortfolioScreen } from './screens/Property';
 import { TradeBuilder } from './TradeBuilder';
 import { Alert } from './screens/ui';
@@ -35,7 +35,7 @@ const animates = (): boolean => motionAllowed();
 export default function Game() {
   const router = useRouter();
   const [prefs] = useSettings();
-  const [menu, setMenu] = useState<null | 'pause' | 'log'>(null);
+  const [menu, setMenu] = useState<null | 'pause' | 'log' | 'deck'>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined); // undefined = still loading
   const ref = useRef<Session | null>(null);
   const [rolls, setRolls] = useState(0);
@@ -143,10 +143,11 @@ export default function Game() {
   if (menu === 'pause') {
     const mine = !botActing && (state.phase === 'roll' || state.phase === 'end');
     return <PauseScreen state={state} seat={seat} canManage={mine}
-      onResume={() => setMenu(null)} onLog={() => setMenu('log')}
+      onResume={() => setMenu(null)} onLog={() => setMenu('log')} onDeck={() => setMenu('deck')}
       onManage={() => { setMenu(null); setPanel({ kind: 'portfolio' }); }}
       onLeave={() => router.push('/')} />;
   }
+  if (menu === 'deck') return <DeckScreen state={state} onBack={() => setMenu('pause')} />;
   if (menu === 'log') return <LogScreen state={state} colors={colors} onBack={() => setMenu('pause')} />;
 
   // Full screens, once the dice have landed.
@@ -154,7 +155,7 @@ export default function Game() {
     if (event) {
       return <EventCard event={event} state={state} onClose={() => {
         setEvent(null);
-        if (event.kind === 'bankrupt' && ref.current?.state.phase === 'end') send({ type: 'END_TURN' });
+        if ((event.kind === 'bankrupt' || event.kind === 'park') && ref.current?.state.phase === 'end') send({ type: 'END_TURN' });
       }} />;
     }
 
