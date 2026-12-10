@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, ClientMsg, GameOptions, GameState, PublicLobby, RoomSeat, ServerMsg } from '@lagos/engine';
+import type { Action, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
 
 /** Where the rooms Worker lives. Set NEXT_PUBLIC_ROOMS_URL in production (wss://…workers.dev). */
 export const ROOMS_URL = (process.env.NEXT_PUBLIC_ROOMS_URL ?? 'ws://localhost:8787').replace(/\/$/, '');
@@ -25,6 +25,19 @@ export function codeFromScan(text: string): string | null {
   try { const c = cleanCode(new URL(text).searchParams.get('code') ?? ''); if (isCode(c)) return c; } catch { /* not a URL */ }
   const c = cleanCode(text);
   return isCode(c) && c.length === text.trim().length ? c : null;
+}
+
+/** Where the rooms Worker answers plain requests (the same host as the WebSocket). */
+const ROOMS_HTTP = ROOMS_URL.replace(/^ws/, 'http');
+
+/** Open public rooms, or an empty list if the server cannot be reached. */
+export async function fetchPublicRooms(signal?: AbortSignal): Promise<PublicRoom[]> {
+  try {
+    const res = await fetch(`${ROOMS_HTTP}/rooms`, { signal, cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { rooms?: PublicRoom[] };
+    return Array.isArray(data.rooms) ? data.rooms : [];
+  } catch { return []; }
 }
 
 export const joinLink = (code: string): string => `${window.location.origin}/join?code=${code}`;
@@ -70,7 +83,7 @@ const FATAL = new Set<RoomError['code']>(['full', 'started', 'not_found']);
  * Keep one WebSocket to a room. Rejoins with the saved token after a drop, so a phone that loses signal keeps its seat.
  * `create` is only true for the player who made the room.
  */
-export function useRoom(code: string, name: string, opts: { create?: boolean; color?: string } = {}): RoomApi {
+export function useRoom(code: string, name: string, opts: { create?: boolean; listed?: boolean; color?: string } = {}): RoomApi {
   const [link, setLink] = useState<Link>('connecting');
   const [me, setMe] = useState<number | null>(null);
   const [lobby, setLobby] = useState<PublicLobby | null>(null);
@@ -94,7 +107,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; co
       wsRef.current = ws;
       ws.onopen = () => {
         retry = 0;
-        const hello: ClientMsg = { t: 'hello', name, color: color.current, token: loadToken(code), create: create.current };
+        const hello: ClientMsg = { t: 'hello', name, color: color.current, token: loadToken(code), create: create.current, public: opts.listed === true };
         ws.send(JSON.stringify(hello));
       };
       ws.onmessage = (ev) => {

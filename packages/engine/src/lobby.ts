@@ -18,7 +18,7 @@ export const IDLE_MS = 24 * 60 * 60 * 1000;
 export interface Member { id: number; name: string; color: string; token: string; ready: boolean; connected: boolean; bot: BotLevel | null; offlineSince: number | null;
   /** Turns in a row let go by the move clock (absent in older saves), and the last one counted so a turn counts once. */
   missed?: number; missedTurn?: string }
-export interface LobbyData { members: Member[]; hostId: number | null; nextId: number; started: boolean }
+export interface LobbyData { members: Member[]; hostId: number | null; nextId: number; started: boolean; /** Shown in the public room list while it waits for players (chosen by whoever made the room). */ public?: boolean }
 
 /** What clients see. Never includes tokens. */
 export interface PublicMember { id: number; name: string; color: string; ready: boolean; connected: boolean; host: boolean }
@@ -188,3 +188,27 @@ export const earliest = (...ts: (number | null)[]): number | null => {
   const xs = ts.filter((t): t is number => t !== null);
   return xs.length ? Math.min(...xs) : null;
 };
+
+/* ---------- public room list ---------- */
+
+/** What the Join screen shows for an open public room. */
+export interface PublicRoom { code: string; host: string; players: number; max: number }
+export interface RegistryEntry extends PublicRoom { at: number }
+/** A listing not refreshed for this long is dropped (rooms refresh it whenever someone joins, leaves or readies). */
+export const PUBLIC_ROOM_TTL_MS = 30 * 60 * 1000;
+
+/** The listing for this room, or null when it should not be listed: private, started, full or empty of people. */
+export function listing(l: LobbyData, code: string): PublicRoom | null {
+  if (!l.public || l.started || l.members.length >= MAX_PLAYERS || !l.members.some((m) => m.connected)) return null;
+  const host = l.members.find((m) => m.id === l.hostId) ?? l.members[0];
+  return host ? { code, host: host.name, players: l.members.length, max: MAX_PLAYERS } : null;
+}
+
+/** The rooms to show: fresh and not full, newest first. */
+export function openRooms(entries: RegistryEntry[], now: number, limit = 20): PublicRoom[] {
+  return entries
+    .filter((e) => e.at + PUBLIC_ROOM_TTL_MS > now && e.players < e.max)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .map(({ code, host, players, max }) => ({ code, host, players, max }));
+}

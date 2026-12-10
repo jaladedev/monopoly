@@ -23,7 +23,7 @@
 - [x] Turn timer option: "Time per move" (Off, 30, 60 or 90 s) in Setup and the online lobby; when it runs out the cautious move is played (browser clock; the auction and trade clocks are separate)
 - [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
 - [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
-- [ ] Public room list on the Online screen (needs a registry Durable Object)
+- [x] Public room list: the host can tick "Show my room in the public list"; open rooms appear on the Join screen (a registry Durable Object, `GET /rooms`; `npm run e2e:list -w @lagos/rooms`)
 - [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning
 - [x] Reconnect: a bot takes the seat after 2 missed turns in a row (needs a time per move; the player can take the seat back; `npm run e2e:missed -w @lagos/rooms`)
 - [x] Reconnect: server clocks pause while the player they wait on is offline (the 5 minute seat hold applies instead) and restart in full on return (`npm run e2e:away -w @lagos/rooms`)

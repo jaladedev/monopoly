@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { GameOptions, PublicLobby } from '@lagos/engine';
+import type { GameOptions, PublicLobby, PublicRoom } from '@lagos/engine';
 import { naira } from '@/lib/geo';
 import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
-import { CODE_LENGTH, cleanCode, codeFromScan, isCode, joinLink, loadName, makeCode, saveName } from '@/lib/online';
+import { CODE_LENGTH, cleanCode, codeFromScan, fetchPublicRooms, isCode, joinLink, loadName, makeCode, saveName } from '@/lib/online';
 import type { RoomError } from '@/lib/online';
 import { QR } from '../QR';
 import { Alert, Dot } from './ui';
@@ -33,15 +33,22 @@ export function useName(): [string, (v: string) => void] {
 export function OnlineScreen() {
   const router = useRouter();
   const [name, setName] = useName();
+  const [listed, setListed] = useState(false);
   const create = () => {
     saveName(name.trim());
-    router.push(`/room/${makeCode()}?new=1`);
+    router.push(`/room/${makeCode()}?new=1${listed ? '&public=1' : ''}`);
   };
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
       <h1>Play online</h1>
       <p>Make a room and share its code or QR, or join a friend’s. Uses mobile data.</p>
       <NameField value={name} onChange={setName} />
+      <div className="card">
+        <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+          <span style={{ flex: 1, fontSize: 15 }}>Show my room in the public list<span className="sub">Anyone can see it and join. Off: only people with your code.</span></span>
+          <button className="toggle" role="switch" aria-checked={listed} aria-label="Show my room in the public list" onClick={() => setListed(!listed)} />
+        </div>
+      </div>
       <div className="btns spacer" style={{ flexDirection: 'column' }}>
         <button className="btn orange" onClick={create}>Create a room</button>
         <Link href="/join" className="btn ghost" style={{ minHeight: 46, display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>Join with code</Link>
@@ -107,6 +114,32 @@ function Scanner({ onCode }: { onCode: (code: string) => void }) {
   );
 }
 
+/** Open public rooms, refreshed every few seconds while the screen is up. Shows nothing at all when there are none. */
+export function PublicRooms({ onJoin }: { onJoin: (code: string) => void }) {
+  const [rooms, setRooms] = useState<PublicRoom[] | null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const load = () => { void fetchPublicRooms(ctl.signal).then((r) => { if (!ctl.signal.aborted) setRooms(r); }); };
+    load();
+    const t = setInterval(load, 5000);
+    return () => { ctl.abort(); clearInterval(t); };
+  }, []);
+  if (!rooms || rooms.length === 0) return null;
+  return (
+    <section aria-label="Open rooms">
+      <b style={{ fontSize: 13 }}>Open rooms</b>
+      <div className="card">
+        {rooms.map((r) => (
+          <div className="row" key={r.code}>
+            <span style={{ flex: 1, fontSize: 15 }}>{r.host}’s room<span className="sub">{r.players} of {r.max} players</span></span>
+            <button className="btn orange small" onClick={() => onJoin(r.code)}>Join</button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function JoinScreen({ initialCode = '' }: { initialCode?: string }) {
   const router = useRouter();
   const [name, setName] = useName();
@@ -127,6 +160,7 @@ export function JoinScreen({ initialCode = '' }: { initialCode?: string }) {
         <input value={code} onChange={(e) => setCode(cleanCode(e.target.value))} aria-label="Room code" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={CODE_LENGTH}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, fontSize: 16 }} />
       </label>
+      <PublicRooms onJoin={(c) => { if (name.trim()) go(c); else setCode(c); }} />
       <NameField value={name} onChange={setName} />
       <button className="btn orange spacer" disabled={!isCode(code)} onClick={() => go(code)}>Join room</button>
       <Link href="/online" className="link">Back</Link>

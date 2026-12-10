@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
 import Game from '@/components/Game';
-import { LobbyScreen, NewHostScreen, RoomProblem } from '@/components/screens/Online';
+import { LobbyScreen, NewHostScreen, OnlineScreen, PublicRooms, RoomProblem } from '@/components/screens/Online';
 import { cleanCode, codeFromScan, isCode, makeCode } from '@/lib/online';
 
 afterEach(cleanup);
@@ -159,5 +159,34 @@ describe('reconnect notice', () => {
     const seats = [{ name: 'Tunde', color: '#0B6B3A', bot: null }, { name: 'Amaka', color: '#D4468B', bot: null }];
     render(<Game remote={{ state, seats, viewer: 1, send: vi.fn(), connected: [false, true], holdUntil: [Date.now() + 60_000, null], isHost: true, onBot: vi.fn() }} />);
     expect(screen.getByText('Tunde disconnected')).toBeTruthy();
+  });
+});
+
+describe('public rooms', () => {
+  it('lists open rooms and joins the one tapped', async () => {
+    const rooms = [{ code: 'KQ7M2X', host: 'Tunde', players: 2, max: 6 }];
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ rooms }) })));
+    const onJoin = vi.fn();
+    await act(async () => { render(<PublicRooms onJoin={onJoin} />); });
+    expect(screen.getByText(/Tunde’s room/)).toBeTruthy();
+    expect(screen.getByText('2 of 6 players')).toBeTruthy();
+    fireEvent.click(screen.getByText('Join'));
+    expect(onJoin).toHaveBeenCalledWith('KQ7M2X');
+    vi.unstubAllGlobals();
+  });
+
+  it('shows nothing when no room is open or the server cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    const { container } = render(<PublicRooms onJoin={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toBe('');
+    vi.unstubAllGlobals();
+  });
+
+  it('has the public list switched off by default', () => {
+    const push = vi.fn();
+    vi.doMock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+    render(<OnlineScreen />);
+    expect(screen.getByRole('switch', { name: 'Show my room in the public list' }).getAttribute('aria-checked')).toBe('false');
   });
 });

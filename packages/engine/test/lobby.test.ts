@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, recordActivity, recordMiss, setReady, takeBack, toPublic } from '../src/lobby';
+import { PLAYER_COLORS, LobbyError, assertCanStart, cleanName, disconnect, emptyLobby, join, listing, openRooms, recordActivity, recordMiss, setReady, takeBack, toPublic } from '../src/lobby';
 
 const add = (l: ReturnType<typeof emptyLobby>, name: string, token = `t-${name}`) => join(l, { name }, token).member;
 
@@ -179,5 +179,30 @@ describe('missed turns', () => {
   it('refuses to take a seat in a game that has not started', () => {
     const l = emptyLobby(); const a = add(l, 'Tunde');
     expect(() => takeBack(l, a.id)).toThrow(LobbyError);
+  });
+});
+
+describe('public room list', () => {
+  it('lists only public, waiting, non-full rooms that someone is in', () => {
+    const l = emptyLobby(); add(l, 'Tunde'); add(l, 'Amaka');
+    expect(listing(l, 'ABC234')).toBeNull(); // private by default
+    l.public = true;
+    expect(listing(l, 'ABC234')).toEqual({ code: 'ABC234', host: 'Tunde', players: 2, max: 6 });
+    l.started = true;
+    expect(listing(l, 'ABC234')).toBeNull();
+    l.started = false;
+    l.members.forEach((m) => { m.connected = false; });
+    expect(listing(l, 'ABC234')).toBeNull();
+    l.members.forEach((m) => { m.connected = true; });
+    for (const n of ['B', 'C', 'D', 'E']) add(l, n);
+    expect(listing(l, 'ABC234')).toBeNull(); // six players: full
+  });
+
+  it('shows fresh, non-full listings newest first and drops old ones', () => {
+    const now = 1_000_000_000;
+    const e = (code: string, at: number, players = 2) => ({ code, host: code, players, max: 6, at });
+    const out = openRooms([e('OLD234', now - 40 * 60_000), e('A23456', now - 1000), e('B23456', now - 500), e('FULL23', now, 6)], now);
+    expect(out.map((r) => r.code)).toEqual(['B23456', 'A23456']);
+    expect(out[0]).not.toHaveProperty('at');
   });
 });

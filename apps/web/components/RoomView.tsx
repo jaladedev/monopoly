@@ -16,9 +16,9 @@ function Connecting({ code }: { code: string }) {
   );
 }
 
-function Connected({ code, name, create }: { code: string; name: string; create: boolean }) {
+function Connected({ code, name, create, listed }: { code: string; name: string; create: boolean; listed: boolean }) {
   const router = useRouter();
-  const room = useRoom(code, name, { create });
+  const room = useRoom(code, name, { create, listed });
   const { game, me, lobby } = room;
 
   // Keep these stable: Game re-syncs whenever they change.
@@ -42,7 +42,7 @@ function Connected({ code, name, create }: { code: string; name: string; create:
   return <Connecting code={code} />;
 }
 
-export default function RoomView({ code, create }: { code: string; create: boolean }) {
+export default function RoomView({ code, create, listed = false }: { code: string; create: boolean; listed?: boolean }) {
   const [name, setName] = useState<string | null>(null); // null = still reading it from this phone
   const [typed, setTyped] = useState('');
   useEffect(() => { setName(loadName().trim()); }, []);
@@ -61,5 +61,5 @@ export default function RoomView({ code, create }: { code: string; create: boole
       </main>
     );
   }
-  return <Connected code={code} name={name} create={create} />;
+  return <Connected code={code} name={name} create={create} listed={listed} />;
 }

@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { IDLE_MS, MISSED_TURNS_LIMIT, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, join, nextDeadline, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
-import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RoomSeat, ServerMsg } from '@lagos/engine';
+import { IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, join, listing, nextDeadline, openRooms, playBots, recordActivity, recordMiss, reduce, resign, setReady, takeBack, takeover, toPublic } from '@lagos/engine';
+import type { Action, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
 
-interface Env { ROOM: DurableObjectNamespace<Room>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
+interface Env { ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string }
 
 const CODE = /^\/room\/([A-Z0-9]{6})$/;
 const MAX_MESSAGE = 4000;
@@ -10,12 +10,41 @@ const MAX_MESSAGE = 4000;
 /** Front Worker: routing only. Keep CPU use tiny (free plan allows 10 ms per request). */
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const m = new URL(req.url).pathname.match(CODE);
+    const path = new URL(req.url).pathname;
+    if (path === '/rooms' && req.method === 'GET') {
+      // The public room list: open lobbies whose host chose to show them.
+      const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/list');
+      return new Response(res.body, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
+    }
+    const m = path.match(CODE);
     if (!m) return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
     return env.ROOM.get(env.ROOM.idFromName(m[1]!)).fetch(req);
   },
 };
+
+/**
+ * The public room list. One Durable Object holds a listing per open public lobby; rooms update it as people come and go.
+ * Listings carry no tokens or player ids, just the code, the host's name and the head count.
+ */
+export class Registry extends DurableObject<Env> {
+  async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === '/list') {
+      const all = [...(await this.ctx.storage.list<RegistryEntry>({ prefix: 'r:' })).entries()];
+      const rooms = openRooms(all.map(([, v]) => v), Date.now());
+      const live = new Set(rooms.map((r) => `r:${r.code}`));
+      const stale = all.filter(([k, v]) => !live.has(k) && v.at + PUBLIC_ROOM_TTL_MS <= Date.now()).map(([k]) => k);
+      if (stale.length) await this.ctx.storage.delete(stale);
+      return Response.json({ rooms });
+    }
+    const body = await req.json<{ code?: string } & Partial<RegistryEntry>>();
+    if (typeof body.code !== 'string' || !/^[A-Z0-9]{6}$/.test(body.code)) return new Response('bad code', { status: 400 });
+    if (url.pathname === '/upsert') await this.ctx.storage.put(`r:${body.code}`, { ...body, at: Date.now() });
+    else if (url.pathname === '/remove') await this.ctx.storage.delete(`r:${body.code}`);
+    return new Response('ok');
+  }
+}
 
 const clamp = (n: unknown, lo: number, hi: number, fallback: number): number =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
@@ -40,6 +69,12 @@ function cleanOptions(o: GameOptions | undefined): GameOptions {
 export class Room extends DurableObject<Env> {
   private code = '';
 
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Memory is lost when the room hibernates, so the code is kept in storage and restored on waking.
+    ctx.blockConcurrencyWhile(async () => { this.code = (await ctx.storage.get<string>('code')) ?? ''; });
+  }
+
   private lobby = async (): Promise<LobbyData> => (await this.ctx.storage.get<LobbyData>('lobby')) ?? emptyLobby();
   private idOf = (ws: WebSocket): number | null => (ws.deserializeAttachment() as { id?: number } | null)?.id ?? null;
   private send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* socket already gone */ } };
@@ -47,7 +82,7 @@ export class Room extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     const m = new URL(req.url).pathname.match(CODE);
-    if (m) this.code = m[1]!;
+    if (m && m[1] !== this.code) { this.code = m[1]!; await this.ctx.storage.put('code', this.code); }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -107,7 +142,8 @@ export class Room extends DurableObject<Env> {
   async alarm(): Promise<void> {
     const last = (await this.ctx.storage.get<number>('lastActive')) ?? 0;
     if (this.ctx.getWebSockets().length === 0 && last + this.idleMs() <= Date.now()) {
-      await this.ctx.storage.deleteAll(); // the code is free again and the room reads as "not found"
+      await this.ctx.storage.deleteAll(); // the code is free again
+      if (this.code) { try { await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('all')).fetch('https://registry/remove', { method: 'POST', body: JSON.stringify({ code: this.code }) }); } catch { /* best effort */ } }
       return;
     }
     const l = await this.lobby();
@@ -144,7 +180,20 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.delete('due');
   }
 
+  /** Keep the public room list in step with this lobby. Best effort: the game never waits on the list. */
+  private async syncRegistry(l: LobbyData): Promise<void> {
+    if (!this.code || (!l.public && !(await this.ctx.storage.get('listed')))) return;
+    try {
+      const reg = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('all'));
+      const entry = listing(l, this.code);
+      const post = (path: string, body: object) => reg.fetch(`https://registry${path}`, { method: 'POST', body: JSON.stringify(body) });
+      if (entry) { await post('/upsert', entry); await this.ctx.storage.put('listed', true); }
+      else { await post('/remove', { code: this.code }); await this.ctx.storage.delete('listed'); }
+    } catch { /* the list is a convenience */ }
+  }
+
   private async broadcast(l: LobbyData): Promise<void> {
+    await this.syncRegistry(l);
     if (!l.started) { this.everyone({ t: 'lobby', lobby: toPublic(l, this.code) }); return; }
     const state = await this.ctx.storage.get<GameState>('state');
     const seatIds = (await this.ctx.storage.get<number[]>('seatIds')) ?? [];
@@ -231,6 +280,7 @@ export class Room extends DurableObject<Env> {
       if (e instanceof LobbyError) { this.send(ws, { t: 'error', code: e.code, message: e.message }); return; }
       throw e;
     }
+    if (l.members.length === 1 && msg.create === true) l.public = msg.public === true; // the room maker decides
     ws.serializeAttachment({ id: member.id });
     await this.ctx.storage.put('lobby', l);
     await this.schedule(l);

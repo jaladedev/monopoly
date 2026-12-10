@@ -4,7 +4,7 @@ import type { LobbyErrorCode, PublicLobby } from './lobby';
 
 /** Messages a browser sends to a room. */
 export type ClientMsg =
-  | { t: 'hello'; name: string; color?: string; token?: string; create?: boolean }
+  | { t: 'hello'; name: string; color?: string; token?: string; create?: boolean; /** With create: list the room in the public room list. */ public?: boolean }
   | { t: 'ready'; ready: boolean }
   | { t: 'start'; options?: Pick<GameOptions, 'startCash' | 'jackpot' | 'auctionOnDecline' | 'buildEvenly' | 'turnSeconds'> }
   | { t: 'act'; action: Action }
