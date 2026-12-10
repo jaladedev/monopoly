@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { canAct, createGame, reduce } from '@lagos/engine';
-import type { Action, GameState } from '@lagos/engine';
+import { canAct, createGame, playBots, reduce } from '@lagos/engine';
+import type { Action, BotLevel, GameState } from '@lagos/engine';
 
 interface Env { ROOM: DurableObjectNamespace<Room> }
 
@@ -33,7 +33,7 @@ export class Room extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (typeof raw !== 'string') return;
-    let msg: { t: 'join'; seat: number } | { t: 'start'; names: string[] } | { t: 'act'; action: Action };
+    let msg: { t: 'join'; seat: number } | { t: 'start'; names: string[]; bots?: Record<number, BotLevel> } | { t: 'act'; action: Action };
     try { msg = JSON.parse(raw); } catch { return; }
     try {
       if (msg.t === 'join') {
@@ -46,11 +46,15 @@ export class Room extends DurableObject<Env> {
         // The server picks the seed, so clients can't influence dice.
         const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
         state = createGame(msg.names, seed);
+        await this.ctx.storage.put('bots', msg.bots ?? {});
       } else if (msg.t === 'act' && state) {
         const seat = (ws.deserializeAttachment() as { seat?: number } | null)?.seat;
         if (seat === undefined || !canAct(state, seat, msg.action)) throw new Error('Not your turn');
         state = reduce(state, msg.action);
       } else return;
+      // Bots answer instantly here. TODO: pace them (alarm per move) so the UI can animate each action.
+      const bots = (await this.ctx.storage.get<Record<number, BotLevel>>('bots')) ?? {};
+      if (Object.keys(bots).length) state = playBots(state, bots).state;
       await this.ctx.storage.put('state', state);
       const out = JSON.stringify({ t: 'state', state });
       for (const s of this.ctx.getWebSockets()) s.send(out);

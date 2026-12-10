@@ -1,0 +1,210 @@
+import { BOARD, HOUSE_COST, MAX_HOUSES, groupMembers, unmortgageCost } from './board';
+import { actingPlayer, reduce } from './engine';
+import type { Action, GameState, Trade, TradeSide } from './types';
+
+/** The three levels offered on the Bot difficulty screen. */
+export type BotLevel = 'cautious' | 'balanced' | 'aggressive';
+
+interface Style {
+  buyReserve: number;      // cash to keep after buying a normal property
+  bidFactor: number;       // max bid as a multiple of price
+  buildReserve: number;    // cash to keep after building
+  houseCap: number;        // most houses the bot will own in total
+  unmortgageReserve: number;
+  payJailAbove: number | null; // pay the fee to leave jail when cash is above this (null = always roll)
+  tradeThreshold: number;  // accept when value received >= value given * threshold
+}
+
+const STYLES: Record<BotLevel, Style> = {
+  cautious:   { buyReserve: 300, bidFactor: 0.8, buildReserve: 600, houseCap: 3,   unmortgageReserve: 400, payJailAbove: null, tradeThreshold: 1.2 },
+  balanced:   { buyReserve: 150, bidFactor: 1.0, buildReserve: 300, houseCap: 10,  unmortgageReserve: 300, payJailAbove: 600,  tradeThreshold: 1.0 },
+  aggressive: { buyReserve: 0,   bidFactor: 1.4, buildReserve: 100, houseCap: 100, unmortgageReserve: 200, payJailAbove: 300,  tradeThreshold: 0.9 },
+};
+
+const BUILD_ORDER = ['orange', 'red', 'pink', 'yellow', 'lblue', 'green', 'blue', 'brown'];
+
+const price = (sq: number): number => BOARD[sq]!.price ?? 0;
+const owner = (s: GameState, sq: number): number | undefined => s.holdings[sq]?.owner;
+
+/** Would owning `sq` give `seat` the whole colour set? */
+function completesSet(s: GameState, seat: number, sq: number): boolean {
+  const g = BOARD[sq]!.group;
+  if (!g) return false;
+  return groupMembers(g).every((i) => i === sq || owner(s, i) === seat);
+}
+
+/** Does buying `sq` stop someone else from getting a set (they own every other square of it)? */
+function deniesSet(s: GameState, seat: number, sq: number): boolean {
+  const g = BOARD[sq]!.group;
+  if (!g) return false;
+  const others = groupMembers(g).filter((i) => i !== sq).map((i) => owner(s, i));
+  return others.length > 0 && others[0] !== undefined && others[0] !== seat && others.every((o) => o === others[0]);
+}
+
+/** How much a bot values getting `sq`. */
+function worth(s: GameState, seat: number, sq: number): number {
+  let v = price(sq);
+  if (completesSet(s, seat, sq)) v *= 2;
+  else if (deniesSet(s, seat, sq)) v *= 1.5;
+  return v;
+}
+
+/** Value of what a bot receives (`side` goes to `seat`). */
+function valueIn(s: GameState, seat: number, side: TradeSide): number {
+  return side.cash + side.jailCards * 50 + side.squares.reduce((a, sq) => a + worth(s, seat, sq), 0);
+}
+
+/** Value of what a bot gives up. Handing the other player a full set is very costly. */
+function valueOut(s: GameState, seat: number, other: number, side: TradeSide): number {
+  let v = side.cash + side.jailCards * 50;
+  for (const sq of side.squares) {
+    const mult = completesSet(s, other, sq) ? 3 : 1;
+    const g = BOARD[sq]!.group;
+    const breaksOwnSet = g ? groupMembers(g).every((i) => owner(s, i) === seat) : false;
+    v += price(sq) * mult * (breaksOwnSet ? 2 : 1);
+  }
+  return v;
+}
+
+function respondToTrade(s: GameState, seat: number, t: Trade, st: Style): Action {
+  const gain = valueIn(s, seat, t.give);              // what the proposer gives the bot
+  const loss = valueOut(s, seat, t.from, t.get);      // what the bot gives the proposer
+  return gain >= loss * st.tradeThreshold && gain > 0 ? { type: 'ACCEPT_TRADE' } : { type: 'REJECT_TRADE' };
+}
+
+function ownedSquares(s: GameState, seat: number): number[] {
+  return Object.keys(s.holdings).map(Number).filter((i) => s.holdings[i]!.owner === seat);
+}
+const hasHouses = (s: GameState, sq: number): boolean => {
+  const g = BOARD[sq]!.group;
+  return !!g && groupMembers(g).some((i) => (s.holdings[i]?.houses ?? 0) > 0);
+};
+
+/** Pick the next step toward raising `need` cash: mortgage plain properties first, then sell houses. */
+function raiseCash(s: GameState, seat: number): Action | null {
+  const mortgageable = ownedSquares(s, seat)
+    .filter((i) => !s.holdings[i]!.mortgaged && !hasHouses(s, i))
+    .sort((a, b) => price(a) - price(b));
+  if (mortgageable.length) return { type: 'MORTGAGE', square: mortgageable[0]! };
+  const built = ownedSquares(s, seat).filter((i) => s.holdings[i]!.houses > 0);
+  if (!built.length) return null;
+  const mostHouses = Math.max(...built.map((i) => s.holdings[i]!.houses));
+  return { type: 'SELL_HOUSE', square: built.find((i) => s.holdings[i]!.houses === mostHouses)! };
+}
+
+function tryBuild(s: GameState, seat: number, st: Style): Action | null {
+  const me = s.players[seat]!;
+  const total = ownedSquares(s, seat).reduce((a, i) => a + s.holdings[i]!.houses, 0);
+  if (total >= st.houseCap) return null;
+  for (const g of BUILD_ORDER) {
+    const members = groupMembers(g);
+    if (!members.every((i) => owner(s, i) === seat && !s.holdings[i]!.mortgaged)) continue;
+    const cost = HOUSE_COST[g]!;
+    if (me.cash - cost < st.buildReserve) continue;
+    const levels = members.map((i) => s.holdings[i]!.houses);
+    const min = Math.min(...levels);
+    if (min >= MAX_HOUSES) continue;
+    return { type: 'BUILD', square: members[levels.indexOf(min)]! };
+  }
+  return null;
+}
+
+function bid(s: GameState, seat: number, st: Style): Action {
+  const a = s.auction!; const me = s.players[seat]!;
+  const sq = a.square;
+  const reserve = st.buyReserve / 3;
+  const max = Math.min(Math.floor(worth(s, seat, sq) * st.bidFactor), me.cash - reserve);
+  const step = Math.max(10, Math.round((price(sq) * 0.05) / 10) * 10);
+  const next = a.high === 0 ? Math.min(max, Math.max(10, Math.round((price(sq) * 0.3) / 10) * 10)) : a.high + step;
+  if (next > a.high && next <= max && next <= me.cash) return { type: 'BID', amount: next };
+  if (a.high < max && max > a.high && max <= me.cash) return { type: 'BID', amount: max }; // last small raise up to the limit
+  return { type: 'PASS_BID' };
+}
+
+/**
+ * Offer cash for a square that would complete one of the bot's colour sets. Only one offer per round, and only
+ * after the opening buy-up. Other bots value the completing square at about 3x price, so the offer is 3.7x.
+ */
+function proposeTrade(s: GameState, seat: number, st: Style): Action | null {
+  const me = s.players[seat]!;
+  if (s.round < 4 || s.lastProposalRound[seat] === s.round) return null;
+  const wanted = Object.keys(s.holdings).map(Number)
+    .filter((sq) => {
+      const h = s.holdings[sq]!;
+      return h.owner !== seat && !s.players[h.owner]!.bankrupt && !h.mortgaged && completesSet(s, seat, sq) && !hasHouses(s, sq);
+    })
+    .sort((a, b) => price(a) - price(b))[0];
+  if (wanted === undefined) return null;
+  const cash = Math.ceil((price(wanted) * 3.7) / 10) * 10;
+  if (me.cash - cash < st.buyReserve) return null;
+  return { type: 'PROPOSE_TRADE', to: s.holdings[wanted]!.owner, give: { cash, squares: [], jailCards: 0 }, get: { cash: 0, squares: [wanted], jailCards: 0 } };
+}
+
+/** Who the game is waiting on (differs from the turn player in auctions and trades). */
+export function waitingFor(s: GameState): number {
+  return s.phase === 'trade' && s.trade ? s.trade.to : actingPlayer(s);
+}
+
+/** The next action a bot at `seat` would take, or null if it isn't that seat's move. */
+export function botAction(s: GameState, seat: number, level: BotLevel): Action | null {
+  if (s.phase === 'over' || waitingFor(s) !== seat) return null;
+  if (s.players[seat]!.bankrupt) return s.phase === 'end' ? { type: 'END_TURN' } : null; // bankrupt on their own turn: just pass it on
+  const st = STYLES[level]; const me = s.players[seat]!;
+  switch (s.phase) {
+    case 'trade': return respondToTrade(s, seat, s.trade!, st);
+    case 'auction': return bid(s, seat, st);
+    case 'debt': {
+      if (me.cash >= s.debt!.amount) return { type: 'PAY_DEBT' };
+      return raiseCash(s, seat) ?? { type: 'DECLARE_BANKRUPT' };
+    }
+    case 'buy': {
+      const sq = me.pos;
+      const reserve = completesSet(s, seat, sq) ? 0 : st.buyReserve;
+      return me.cash - price(sq) >= reserve ? { type: 'BUY' } : { type: 'DECLINE' };
+    }
+    case 'roll':
+      if (me.inJail) {
+        if (me.jailCards.length) return { type: 'USE_JAIL_CARD' };
+        if (st.payJailAbove !== null && me.cash > st.payJailAbove && s.round < 25) return { type: 'PAY_JAIL' };
+      }
+      return proposeTrade(s, seat, st) ?? { type: 'ROLL' };
+    case 'end': {
+      const mortgaged = ownedSquares(s, seat).filter((i) => s.holdings[i]!.mortgaged)
+        .sort((a, b) => price(b) - price(a));
+      const un = mortgaged.find((i) => me.cash - unmortgageCost(price(i)) >= st.unmortgageReserve);
+      if (un !== undefined) return { type: 'UNMORTGAGE', square: un };
+      return tryBuild(s, seat, st) ?? { type: 'END_TURN' };
+    }
+  }
+}
+
+/** Safe fallback if a bot ever proposes something illegal, so a game can never get stuck. */
+function fallback(s: GameState): Action {
+  switch (s.phase) {
+    case 'roll': return { type: 'ROLL' };
+    case 'buy': return { type: 'DECLINE' };
+    case 'auction': return { type: 'PASS_BID' };
+    case 'debt': return { type: 'DECLARE_BANKRUPT' };
+    case 'trade': return { type: 'REJECT_TRADE' };
+    default: return { type: 'END_TURN' };
+  }
+}
+
+/**
+ * Let bots play until a human is needed or the game ends.
+ * `bots` maps seat number to level. Returns the new state and the actions taken (so a UI can animate them).
+ */
+export function playBots(state: GameState, bots: Record<number, BotLevel>, maxSteps = 500): { state: GameState; actions: Action[] } {
+  let s = state; const actions: Action[] = [];
+  for (let n = 0; n < maxSteps; n++) {
+    const seat = waitingFor(s);
+    const level = bots[seat];
+    if (s.phase === 'over' || level === undefined) break;
+    let a = botAction(s, seat, level);
+    if (!a) break;
+    let next: GameState;
+    try { next = reduce(s, a); } catch { a = fallback(s); next = reduce(s, a); }
+    s = next; actions.push(a);
+  }
+  return { state: s, actions };
+}

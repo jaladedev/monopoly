@@ -49,6 +49,7 @@ export interface GameState {
   auction: Auction | null;
   debt: Debt | null;
   trade: Trade | null;
+  lastProposalRound: number[];           // round in which each player last proposed a trade (0 = never); lets bots and UIs rate-limit offers
   rules: { jackpot: boolean };           // Free Parking jackpot: taxes and fines go to the pot
   jackpot: number;
   decks: Record<DeckName, { draw: string[]; discard: string[] }>;

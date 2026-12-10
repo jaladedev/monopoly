@@ -30,7 +30,7 @@ export function createGame(names: string[], seed: number, opts: GameOptions = {}
   return {
     players: names.map((name, n) => ({ id: `p${n}`, name, cash: opts.startCash ?? 1500, pos: 0, inJail: false, jailTurns: 0, bankrupt: false, jailCards: [] })),
     holdings: {}, turn: 0, phase: 'roll', dice: [1, 1], doublesInRow: 0, lastRollDouble: false,
-    rng, round: 1, log: [], winner: null, auction: null, debt: null, trade: null,
+    rng, round: 1, log: [], winner: null, auction: null, debt: null, trade: null, lastProposalRound: names.map(() => 0),
     rules: { jackpot: opts.jackpot ?? false }, jackpot: 0,
     decks: { owambe: { draw: owambe, discard: [] }, goslow: { draw: goslow, discard: [] } }, lastCard: null,
   };
@@ -419,6 +419,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       if (sideEmpty(give) && sideEmpty(get)) throw new Error('The offer is empty');
       validateSide(s, s.turn, give); validateSide(s, to, get);
       s.trade = { from: s.turn, to, give, get, resume: s.phase as 'roll' | 'end' };
+      s.lastProposalRound[s.turn] = s.round;
       s.phase = 'trade';
       s.log.push(`${p.name} offers a trade to ${s.players[to]!.name}`);
       return s;
