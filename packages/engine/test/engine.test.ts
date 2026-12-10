@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor } from '../src';
+import { BOARD, CARDS, actingPlayer, applyCard, canAct, clone, createGame, reduce, rentFor, rentTable } from '../src';
 import type { GameState } from '../src';
 
 const base = (): GameState => createGame(['Tunde', 'Amaka', 'Chidi'], 42);
@@ -129,7 +129,7 @@ describe('mortgages and houses', () => {
   it('raises rent with houses and blocks mortgaging a built set', () => {
     const s = base(); give(s, 0, 1, 3);
     const a = act(s, { type: 'BUILD', square: 1 });
-    expect(rentFor(a, 1, 7)).toBe(Math.round(60 * 0.08) * 5);
+    expect(rentFor(a, 1, 7)).toBe(Math.round(60 * 0.3));
     expect(() => reduce(a, { type: 'MORTGAGE', square: 3 })).toThrow(/houses/);
   });
 });
@@ -449,5 +449,58 @@ describe('standings records', () => {
     const r = reduce(d, { type: 'DECLARE_BANKRUPT' });
     expect(r.lastBankruptcy).toEqual({ seat: 0, to: 1, owed: 500, cash: 60, properties: 0 });
     expect(r.players[0]!.bankruptRound).toBe(1);
+  });
+});
+
+describe('rent table', () => {
+  it('matches the Lekki Phase 1 deed in the design', () => {
+    const lekki = BOARD.find((b) => b.name.startsWith('Lekki'))!;
+    expect(lekki.price).toBe(300);
+    const t = rentTable(lekki.i);
+    expect([t[0], t[1], t[2], t[5]]).toEqual([24, 90, 250, 750]);
+  });
+
+  it('rises with every house level on every street', () => {
+    for (const sq of BOARD.filter((b) => b.kind === 'prop')) {
+      const t = rentTable(sq.i);
+      expect(t).toHaveLength(6);
+      for (let k = 1; k < 6; k++) expect(t[k]!).toBeGreaterThan(t[k - 1]!);
+    }
+  });
+});
+
+describe('compulsory jail fee', () => {
+  /** A game where player 0 sits in jail on their third turn and the next roll is not a double. */
+  function thirdTurn(cash: number, props: number[]): GameState {
+    for (let seed = 1; seed < 200; seed++) {
+      const s = createGame(['A', 'B'], seed);
+      const p = s.players[0]!; p.inJail = true; p.pos = 10; p.jailTurns = 2; p.cash = cash;
+      props.forEach((i) => { s.holdings[i] = { owner: 0, houses: 0, mortgaged: false }; });
+      const after = reduce(clone(s), { type: 'ROLL' });
+      if (after.dice[0] !== after.dice[1]) return s;
+    }
+    throw new Error('no seed');
+  }
+
+  it('charges the fee and moves on when the player can pay', () => {
+    const after = reduce(thirdTurn(500, []), { type: 'ROLL' });
+    expect(after.players[0]!.inJail).toBe(false);
+    expect(after.players[0]!.pos).toBe(10 + after.dice[0] + after.dice[1]);
+  });
+
+  it('makes a player short of cash raise it, then frees and moves them', () => {
+    let s = reduce(thirdTurn(10, [1, 3]), { type: 'ROLL' });
+    expect(s.phase).toBe('debt');
+    expect(s.players[0]!.inJail).toBe(true);
+    s = reduce(s, { type: 'MORTGAGE', square: 1 });
+    s = reduce(s, { type: 'MORTGAGE', square: 3 });
+    s = reduce(s, { type: 'PAY_DEBT' });
+    expect(s.players[0]!.inJail).toBe(false);
+    expect(s.players[0]!.pos).toBe(10 + s.dice[0] + s.dice[1]);
+  });
+
+  it('bankrupts a player who cannot raise the fee', () => {
+    const after = reduce(thirdTurn(10, []), { type: 'ROLL' });
+    expect(after.players[0]!.bankrupt).toBe(true);
   });
 });

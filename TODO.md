@@ -8,8 +8,8 @@
 - [x] Bot stalemate fixed: bots with ₦2,000 or more build past their house cap, so games finish
 
 ## Rules and engine
-- [ ] Real rent table (placeholder curve in `rentTable`); the design's deed figures do not match the board prices
-- [ ] Forced jail fee when broke
+- [x] Real rent table (from the Lekki Phase 1 deed: 8%, 30%, 83%, 150%, 208% and 250% of price by house level)
+- [x] Forced jail fee on the third turn: pay, raise cash (debt phase) or go bankrupt
 
 ## Screens still to build
 - [x] Rules, settings, pause, game log, tutorial, resume, bot difficulty, language, accessibility, splash (offline set)

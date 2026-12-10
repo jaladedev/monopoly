@@ -60,14 +60,15 @@ const ownedInGroup = (s: GameState, owner: number, group: string): number =>
 const hasFullSet = (s: GameState, owner: number, group: string): boolean =>
   ownedInGroup(s, owner, group) === groupMembers(group).length;
 
-// Placeholder rent curve: 8% of price; doubled on an unbuilt full set; then multipliers per house level.
-// Replace with the real table from the deed screen.
-const HOUSE_RENT_MULT = [5, 15, 45, 80, 125];
+// Rent as a share of the street price, by house level: [unbuilt, 1, 2, 3, 4 houses, hotel].
+// Taken from the Lekki Phase 1 deed in the design (₦300: ₦24, ₦90, ₦250, then ₦450 and ₦625 for 3 and 4 houses, ₦750 hotel).
+// An unbuilt street charges double when its owner holds the whole colour set.
+const RENT_SHARE = [0.08, 0.3, 250 / 300, 1.5, 625 / 300, 2.5];
 
 /** Rent on a street by house level: [unbuilt, 1, 2, 3, 4 houses, hotel]. */
 export function rentTable(square: number): number[] {
-  const base = Math.round((BOARD[square]!.price ?? 0) * 0.08);
-  return [base, ...HOUSE_RENT_MULT.map((m) => base * m)];
+  const price = BOARD[square]!.price ?? 0;
+  return RENT_SHARE.map((f) => Math.round(price * f));
 }
 
 export function rentFor(s: GameState, square: number, diceTotal: number): number {
@@ -341,8 +342,17 @@ export function reduce(prev: GameState, action: Action): GameState {
       s.log.push(`${p.name} rolled ${d1} + ${d2}`);
       if (p.inJail) {
         if (isDouble) { p.inJail = false; p.jailTurns = 0; }
-        else if (p.jailTurns + 1 >= 3 && p.cash >= JAIL_FEE) { p.cash -= JAIL_FEE; toBank(s, JAIL_FEE); p.inJail = false; p.jailTurns = 0; }
-        else { p.jailTurns++; s.lastRollDouble = false; s.phase = 'end'; return s; } // simplification: can't force the fee if broke; mortgage then PAY_JAIL
+        else if (p.jailTurns + 1 >= 3) {
+          // Third turn without doubles: the fee is compulsory. A player short of cash raises it or goes bankrupt.
+          s.lastRollDouble = false;
+          if (p.cash >= JAIL_FEE) { p.cash -= JAIL_FEE; toBank(s, JAIL_FEE); p.inJail = false; p.jailTurns = 0; }
+          else if (p.cash + liquidationValue(s, s.turn) >= JAIL_FEE) {
+            s.debt = { to: null, amount: JAIL_FEE, resume: 'end', moveBy: d1 + d2 }; s.phase = 'debt';
+            s.log.push(`${p.name} owes the ₦${JAIL_FEE} jail fee and must raise cash`);
+            return s;
+          } else { bankrupt(s, s.turn, null, JAIL_FEE); if (s.phase !== 'over') s.phase = 'end'; return s; }
+        }
+        else { p.jailTurns++; s.lastRollDouble = false; s.phase = 'end'; return s; }
         s.lastRollDouble = false; // leaving jail never grants another roll
         moveBy(s, d1 + d2); land(s); return s;
       }
@@ -506,6 +516,7 @@ export function reduce(prev: GameState, action: Action): GameState {
       p.cash -= d.amount; if (d.to !== null) s.players[d.to]!.cash += d.amount; else toBank(s, d.amount);
       s.debt = null; s.phase = d.resume;
       s.log.push(`${p.name} paid the ₦${d.amount} debt`);
+      if (d.moveBy !== undefined) { p.inJail = false; p.jailTurns = 0; moveBy(s, d.moveBy); land(s); } // the compulsory jail fee: out, and move
       return s;
     }
     case 'DECLARE_BANKRUPT': {

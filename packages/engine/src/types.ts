@@ -35,7 +35,8 @@ export interface TradeSide { cash: number; squares: number[]; jailCards: number 
 export interface Trade { from: number; to: number; give: TradeSide; get: TradeSide; resume: 'roll' | 'end' }
 
 export interface Auction { square: number; high: number; highBidder: number | null; passed: number[]; toAct: number }
-export interface Debt { to: number | null; amount: number; resume: 'roll' | 'end' }
+/** `moveBy` is set when the debt is the compulsory jail fee: once paid, the player leaves jail and moves that many squares. */
+export interface Debt { to: number | null; amount: number; resume: 'roll' | 'end'; moveBy?: number }
 
 /** What was lost in the most recent bankruptcy, for the Bankruptcy screen. */
 export interface Bankruptcy { seat: number; to: number | null; owed: number; cash: number; properties: number }
