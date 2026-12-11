@@ -1,6 +1,9 @@
 {
   "name": "lagos-tycoon",
   "private": true,
+  "engines": {
+    "node": ">=22.22.2"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
