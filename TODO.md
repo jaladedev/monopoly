@@ -22,7 +22,8 @@
 - [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)
 - [x] Turn timer option: "Time per move" (Off, 30, 60 or 90 s) in Setup and the online lobby; when it runs out the cautious move is played (browser clock; the auction and trade clocks are separate)
 - [x] Online: play online, join (QR or code), lobby, room full / not found, new host notice, rejoin with token
-- [ ] Host on Wi-Fi or hotspot (no internet; needs a local transport, the online rooms need the Worker)
+- [x] Host on Wi-Fi or hotspot from a laptop or PC: `npm run host`, `/host` screen with QR code (the rooms server runs locally; `scripts/host.mjs`, `lib/lan.ts`). Tested with the room end-to-end script over a non-loopback address; not yet tried on real phones
+- [ ] Host from a phone (no laptop): needs the Android app (Capacitor) with a local WebSocket server running the same room code; the web version cannot listen for connections
 - [x] Public room list: the host can tick "Show my room in the public list"; open rooms appear on the Join screen (a registry Durable Object, `GET /rooms`; `npm run e2e:list -w @lagos/rooms`)
 - [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning
 - [x] Reconnect: a bot takes the seat after 2 missed turns in a row (needs a time per move; the player can take the seat back; `npm run e2e:missed -w @lagos/rooms`)

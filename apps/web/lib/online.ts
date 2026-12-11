@@ -5,8 +5,18 @@ import { loadSettings } from './settings';
 import { restoreLog } from '@lagos/engine';
 import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
 
-/** Where the rooms Worker lives. Set NEXT_PUBLIC_ROOMS_URL in production (wss://…workers.dev). */
-export const ROOMS_URL = (process.env.NEXT_PUBLIC_ROOMS_URL ?? 'ws://localhost:8787').replace(/\/$/, '');
+/**
+ * Where the rooms server lives. In production set NEXT_PUBLIC_ROOMS_URL (wss://…workers.dev).
+ * Without it the server is assumed to run on port 8787 of the same machine that served this page, which is
+ * what `npm run host` does: phones that opened http://192.168.x.x:3000 reach ws://192.168.x.x:8787.
+ */
+export function roomsUrl(loc: { protocol: string; hostname: string } | undefined = typeof window === 'undefined' ? undefined : window.location): string {
+  const env = process.env.NEXT_PUBLIC_ROOMS_URL;
+  if (env) return env.replace(/\/$/, '');
+  if (!loc) return 'ws://localhost:8787';
+  const host = loc.hostname.includes(':') ? `[${loc.hostname}]` : loc.hostname; // IPv6 literal
+  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${host}:8787`;
+}
 
 // No 0/O or 1/I, so a code read aloud or typed from a screen is hard to get wrong.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -29,13 +39,13 @@ export function codeFromScan(text: string): string | null {
   return isCode(c) && c.length === text.trim().length ? c : null;
 }
 
-/** Where the rooms Worker answers plain requests (the same host as the WebSocket). */
-const ROOMS_HTTP = ROOMS_URL.replace(/^ws/, 'http');
+/** Where the rooms server answers plain requests (the same host as the WebSocket). */
+const roomsHttp = (): string => roomsUrl().replace(/^ws/, 'http');
 
 /** Open public rooms, or an empty list if the server cannot be reached. */
 export async function fetchPublicRooms(signal?: AbortSignal): Promise<PublicRoom[]> {
   try {
-    const res = await fetch(`${ROOMS_HTTP}/rooms`, { signal, cache: 'no-store' });
+    const res = await fetch(`${roomsHttp()}/rooms`, { signal, cache: 'no-store' });
     if (!res.ok) return [];
     const data = (await res.json()) as { rooms?: PublicRoom[] };
     return Array.isArray(data.rooms) ? data.rooms : [];
@@ -107,7 +117,7 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
     let stop = false; // a final error: do not reconnect
 
     const open = () => {
-      const ws = new WebSocket(`${ROOMS_URL}/room/${code}`);
+      const ws = new WebSocket(`${roomsUrl()}/room/${code}`);
       wsRef.current = ws;
       ws.onopen = () => {
         retry = 0;

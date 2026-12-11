@@ -7,10 +7,6 @@ import { GROUP_COLOR, naira } from '@/lib/geo';
 import { clearSession, loadSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
 
-const SOON = [
-  { title: 'Host on Wi-Fi or hotspot', note: 'No internet needed' },
-];
-
 const SPLASH_KEY = 'lagos-tycoon:splash-seen';
 const SPLASH_MS = 1200;
 
@@ -99,11 +95,9 @@ export default function HomeScreen() {
       <Link href="/online" className="btn stack" style={{ textDecoration: 'none' }}>
         Play online with friends<small>Needs data</small>
       </Link>
-      {SOON.map((m) => (
-        <button key={m.title} className="btn stack" aria-disabled="true" disabled>
-          {m.title}<small>{m.note} · Coming soon</small>
-        </button>
-      ))}
+      <Link href="/host" className="btn stack" style={{ textDecoration: 'none' }}>
+        Host on Wi-Fi or hotspot<small>No internet needed</small>
+      </Link>
       <div className="btns spacer">
         <Link href="/tutorial" className="btn ghost" style={{ minHeight: 44 }}>How to play</Link>
         <Link href="/profile" className="btn ghost" style={{ minHeight: 44 }}>Profile</Link>

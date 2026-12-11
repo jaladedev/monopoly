@@ -6,7 +6,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
 
 - `packages/engine`: pure TypeScript game rules (deterministic reducer). Runs on the server, offline in the app, and for bots.
 - `apps/rooms`: Cloudflare Worker + Durable Object (one per room, WebSocket hibernation).
-- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Card deck, Free Parking, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Online play: Online, Join (QR scan or code) and the room Lobby. Host on Wi-Fi or hotspot is still coming soon.
+- `apps/web`: Next.js app. Pass and play with bots works offline in the browser (state saved in `localStorage`). Screens built so far: Splash, Home, Resume, Setup (with Bot difficulty), Board, Roll, Pause, Game log, Card deck, Free Parking, Rules, Settings, Language, Accessibility, Tutorial, plus the decision screens below. Online play: Online, Join (QR scan or code) and the room Lobby. Host on Wi-Fi or hotspot works from a laptop or PC (`npm run host`, below); a phone cannot host yet.
 
 ## Run
 
@@ -16,6 +16,7 @@ Monopoly-style, Lagos-themed board game. See `docs/deployment-plan.md` for archi
     npm run dev:rooms   # wrangler dev
     npm run dev:web     # Next.js on http://localhost:3000
     npm run build:web
+    npm run host        # host on this machine for phones on the same Wi-Fi or hotspot, no internet
 
 ## Engine status
 
@@ -53,6 +54,16 @@ Preferences (`lib/settings.ts`, `lib/use-settings.ts`): saved in `localStorage`,
 Profile (`lib/profile.ts`, `components/screens/Profile.tsx`): name, token colour and record in `localStorage`; the name keeps the key online play always used. `Game` calls `recordGame(key, won)` when a game ends (key: the saved session's `id`, or `room:CODE` online), and the profile remembers the last 30 keys so a re-render, reload or second screen never counts a game twice. On one phone the first human seat is the profile owner; online it is your seat. Setup seeds seat 1 with the profile name and colour, and online play asks for the profile colour.
 
 Sign in (`lib/auth.ts`, `lib/cloud.ts`, `components/screens/Signin.tsx`): an optional email one-time code through Supabase Auth, called over plain REST (no extra package). It is off, and Profile shows no sign-in, until `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set (see `apps/web/.env.example`). Setup on Supabase: run `docs/supabase.sql` (the `profiles` table, readable and writable only by its owner) and put `{{ .Token }}` in the Magic Link email template so the email carries the code. Guests lose nothing: everything works signed out, and the record stays on the phone. Sync (`syncProfile`) runs on sign-in and when the Profile screen opens, and pushes after a game ends or the name or colour changes. When both sides have a record the one with more games wins (totals are never added, so a game is never counted twice); a phone with no name yet also takes the name and colour from the cloud. Everything is best effort and never blocks play.
+
+## Host on Wi-Fi or hotspot (no internet)
+
+`npm run host` runs the rooms server (`wrangler dev --local`, port 8787) and the web app (`next start`, port 3000) on this machine, both on every network interface, and prints the address to open on each phone, for example `http://192.168.43.1:3000`. The first run builds the web app (`--rebuild` forces it). Everyone connects to the same Wi-Fi or hotspot, one person taps Host on Wi-Fi or hotspot, Create a room, and the others scan the QR code or type the code. The game is the same as online play, so chat, bots, clocks and rejoin all work.
+
+- The web app finds the rooms server at port 8787 of whatever address served the page (`roomsUrl()` in `lib/online.ts`), so nothing needs configuring. `NEXT_PUBLIC_ROOMS_URL` still wins in production.
+- `/host` (`components/screens/Host.tsx`) reads the address with `lib/lan.ts`: on a private address it shows a QR code of it and the Create and Join buttons; on `localhost` it warns that friends cannot reach it; on a normal website it explains how to host.
+- Use the printed address, not `localhost`, on the host machine too, or the QR code will not work for friends.
+- If phones cannot connect, allow ports 3000 and 8787 through the host machine's firewall. Some public Wi-Fi blocks devices from talking to each other; a phone hotspot or a router you control does not.
+- A phone cannot host. That needs the Android app with a local server (see `TODO.md`).
 
 ## Online rooms
 
