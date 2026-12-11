@@ -39,3 +39,9 @@
 - [x] Trade expiry (60 s), auction bid (12 s) and time-per-move clocks on the server (alarm; `npm run e2e:clocks -w @lagos/rooms`)
 - [x] Seat tokens: random per player, never sent to other players (not signed; tie to Supabase auth later)
 - [x] Idle rooms: state is deleted 24 hours after the last person disconnects (alarm; `npm run e2e:idle`)
+
+## Deploy
+- [x] Deploy files: `docs/deploy.md`, `.github/workflows/deploy.yml` (staging on main, production on `v*` tags, smoke test after each), `scripts/smoke.mjs`, `ALLOWED_ORIGINS` origin lock on the rooms server (`npm run e2e:origin -w @lagos/rooms`)
+- [ ] First real staging deploy (Cloudflare token, Vercel project, GitHub environment variables): nothing here has run on Cloudflare or Vercel yet, only locally
+- [ ] Supabase custom SMTP (the built-in sender is limited to 2 emails an hour and the team only) and an inbox test from Nigerian providers
+- [ ] Upgrade Wrangler 3 to 4 and rerun all `e2e:*` scripts

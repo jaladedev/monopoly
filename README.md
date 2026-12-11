@@ -65,6 +65,10 @@ Sign in (`lib/auth.ts`, `lib/cloud.ts`, `components/screens/Signin.tsx`): an opt
 - If phones cannot connect, allow ports 3000 and 8787 through the host machine's firewall. Some public Wi-Fi blocks devices from talking to each other; a phone hotspot or a router you control does not.
 - A phone cannot host. That needs the Android app with a local server (see `TODO.md`).
 
+## Deploying
+
+Staging first: `docs/deploy.md` has the Cloudflare, Vercel and Supabase steps, `.github/workflows/deploy.yml` deploys the rooms server (main goes to staging, a `v*` tag to production) and `scripts/smoke.mjs <wss-url>` checks a deployed server. Set `ALLOWED_ORIGINS` (a repo variable, `WEB_ORIGIN`) so only your site can open rooms from a browser.
+
 ## Online rooms
 
 Players meet in a room on the Cloudflare Worker (`apps/rooms`). Protocol types are in `packages/engine/src/protocol.ts`, lobby rules in `packages/engine/src/lobby.ts`.

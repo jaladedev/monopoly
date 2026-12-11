@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { CHAT_GAP_MS, CHAT_KEEP, IDLE_MS, MISSED_TURNS_LIMIT, PUBLIC_ROOM_TTL_MS, clone, LobbyError, assertCanStart, botSeats, canAct, createGame, disconnect, dueAction, dueSeat, earliest, emptyLobby, expire, holdLeft, isQuickChat, join, listing, nextDeadline, openRooms, playBots, waitingFor, botAction, recordActivity, recordMiss, reduce, resign, setReady, slimState, takeBack, takeover, toPublic } from '@lagos/engine';
 import type { Action, BotLevel, ChatMsg, ClientMsg, GameOptions, GameState, LobbyData, Member, RegistryEntry, RoomSeat, ServerMsg } from '@lagos/engine';
 
-interface Env { ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string; /** Test override for the pause between bot moves (ms). */ BOT_STEP_MS?: string }
+interface Env { /** Comma separated site origins allowed to open rooms from a browser, e.g. https://lagos-tycoon.vercel.app. Empty: any (local play, tests). */ ALLOWED_ORIGINS?: string; ROOM: DurableObjectNamespace<Room>; REGISTRY: DurableObjectNamespace<Registry>; /** Test override for how long an empty room is kept (ms). */ IDLE_MS?: string; /** Test override for the pause between bot moves (ms). */ BOT_STEP_MS?: string }
 
 const CODE = /^\/room\/([A-Z0-9]{6})$/;
 const MAX_MESSAGE = 4000;
@@ -13,13 +13,22 @@ const BOT_STEP_MS = 800;
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
+    // Browsers send an Origin header on cross-site requests and on WebSockets. If ALLOWED_ORIGINS is set, other sites are refused,
+    // so a stranger's web page cannot use this server for its own games. Tools with no Origin header still work.
+    const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+    const origin = req.headers.get('Origin');
+    const originOk = allowed.length === 0 || origin === null || allowed.includes(origin);
     if (path === '/rooms' && req.method === 'GET') {
       // The public room list: open lobbies whose host chose to show them.
       const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/list');
-      return new Response(res.body, { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
+      const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin' };
+      if (allowed.length === 0) headers['access-control-allow-origin'] = '*';
+      else if (origin !== null && originOk) headers['access-control-allow-origin'] = origin;
+      return new Response(res.body, { headers });
     }
     const m = path.match(CODE);
     if (!m) return new Response('Not found', { status: 404 });
+    if (!originOk) return new Response('Origin not allowed', { status: 403 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
     return env.ROOM.get(env.ROOM.idFromName(m[1]!)).fetch(req);
   },

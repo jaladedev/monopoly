@@ -1,0 +1,64 @@
+# Deploys the rooms server (Cloudflare Worker). The web app deploys from Vercel's own Git integration (see docs/deploy.md).
+#   push to main      -> staging  (worker lagos-tycoon-rooms-staging)
+#   push of tag v*    -> production (worker lagos-tycoon-rooms)
+#   manual run        -> either
+#
+# One-time setup (docs/deploy.md): repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and for each
+# environment (Settings > Environments > staging / production) two variables:
+#   ROOMS_URL   e.g. wss://lagos-tycoon-rooms-staging.<account>.workers.dev
+#   WEB_ORIGIN  e.g. https://lagos-tycoon-git-main-<you>.vercel.app   (the site allowed to open rooms; no trailing slash)
+name: deploy
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  rooms:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.target == 'production') && 'production' || 'staging' }}
+    env:
+      PRODUCTION: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.target == 'production') && 'true' || 'false' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Check settings
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Missing secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          [ -n "${{ vars.ROOMS_URL }}" ] || { echo "Missing environment variable ROOMS_URL"; exit 1; }
+          if [ "$PRODUCTION" = "true" ] && [ -z "${{ vars.WEB_ORIGIN }}" ]; then echo "Production needs WEB_ORIGIN so only your site can open rooms"; exit 1; fi
+      - name: Deploy rooms
+        working-directory: apps/rooms
+        run: |
+          NAME=lagos-tycoon-rooms-staging
+          [ "$PRODUCTION" = "true" ] && NAME=lagos-tycoon-rooms
+          npx wrangler deploy --name "$NAME" --var "ALLOWED_ORIGINS:${{ vars.WEB_ORIGIN }}"
+      - name: Smoke test
+        run: node scripts/smoke.mjs "${{ vars.ROOMS_URL }}"
+        env: { ORIGIN: '${{ vars.WEB_ORIGIN }}' }
