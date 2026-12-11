@@ -6,48 +6,53 @@ import { useEffect, useState } from 'react';
 import { GROUP_COLOR, naira } from '@/lib/geo';
 import { clearSession, loadSession } from '@/lib/session';
 import type { Session } from '@/lib/session';
+import { makeT } from '@/lib/i18n';
+import type { T } from '@/lib/i18n';
+import { useT } from '@/lib/use-t';
 
 const SPLASH_KEY = 'lagos-tycoon:splash-seen';
 const SPLASH_MS = 1200;
 
-export function ago(then: number | undefined, now: number): string {
-  if (!then) return 'Saved on this phone';
+export function ago(then: number | undefined, now: number, t: T = makeT('en')): string {
+  if (!then) return t('saved.phone');
   const m = Math.max(0, Math.round((now - then) / 60000));
-  if (m < 1) return 'Saved just now';
-  if (m < 60) return `Saved ${m} minute${m === 1 ? '' : 's'} ago`;
+  if (m < 1) return t('saved.now');
+  if (m < 60) return m === 1 ? t('saved.minute') : t('saved.minutes', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `Saved ${h} hour${h === 1 ? '' : 's'} ago`;
+  if (h < 24) return h === 1 ? t('saved.hour') : t('saved.hours', { n: h });
   const d = Math.round(h / 24);
-  return `Saved ${d} day${d === 1 ? '' : 's'} ago`;
+  return d === 1 ? t('saved.day') : t('saved.days', { n: d });
 }
 
 export function Splash() {
+  const t = useT();
   return (
     <main className="screen dark splash" aria-label="Lagos Tycoon" aria-busy="true">
       <div className="bands" aria-hidden="true">{Object.values(GROUP_COLOR).map((c) => <span key={c} style={{ background: c }} />)}</div>
       <h1 className="title-big">Lagos<br />Tycoon</h1>
-      <p style={{ fontSize: 16 }}>Buy the city. Collect the rent.</p>
-      <p className="spacer center">Loading board…</p>
+      <p style={{ fontSize: 16 }}>{t('home.splash')}</p>
+      <p className="spacer center">{t('home.loading')}</p>
     </main>
   );
 }
 
 export function ResumeScreen({ session, onNew }: { session: Session; onNew: () => void }) {
+  const t = useT();
   const { state, seats } = session;
   // "Your cash": the player whose turn it is if human, otherwise the first human.
   const mine = !seats[state.turn]?.bot ? state.turn : seats.findIndex((s) => !s.bot);
   const humans = seats.filter((s) => !s.bot).length;
   return (
     <main className="screen dark" style={{ paddingTop: 44 }}>
-      <h1>Resume your game?</h1>
-      <p>{ago(session.savedAt, Date.now())}</p>
+      <h1>{t('resume.title')}</h1>
+      <p>{ago(session.savedAt, Date.now(), t)}</p>
       <div className="card">
-        <div className="row"><span style={{ flex: 1 }}>Game</span><b>Round {state.round} · {seats.length} players</b></div>
-        {mine >= 0 && humans < 2 && <div className="row"><span style={{ flex: 1 }}>Your cash</span><b>{naira(state.players[mine]!.cash)}</b></div>}
+        <div className="row"><span style={{ flex: 1 }}>{t('resume.game')}</span><b>{t('resume.gameValue', { round: state.round, players: seats.length })}</b></div>
+        {mine >= 0 && humans < 2 && <div className="row"><span style={{ flex: 1 }}>{t('resume.cash')}</span><b>{naira(state.players[mine]!.cash)}</b></div>}
       </div>
       <div className="spacer" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <Link href="/play" className="btn orange">Resume</Link>
-        <button className="btn ghost" onClick={onNew}>Start new game</button>
+        <Link href="/play" className="btn orange">{t('resume.resume')}</Link>
+        <button className="btn ghost" onClick={onNew}>{t('resume.new')}</button>
       </div>
     </main>
   );
@@ -55,6 +60,7 @@ export function ResumeScreen({ session, onNew }: { session: Session; onNew: () =
 
 export default function HomeScreen() {
   const router = useRouter();
+  const t = useT();
   const [splash, setSplash] = useState(true);
   const [saved, setSaved] = useState<Session | null>(null);
   const [asking, setAsking] = useState(false);
@@ -79,29 +85,29 @@ export default function HomeScreen() {
         {Object.values(GROUP_COLOR).map((c) => <span key={c} style={{ background: c }} />)}
       </div>
       <h1 className="title-big">Lagos<br />Tycoon</h1>
-      <p style={{ fontSize: 16, marginBottom: 12 }}>Buy the city, one street at a time.</p>
+      <p style={{ fontSize: 16, marginBottom: 12 }}>{t('home.tagline')}</p>
 
       {saved && (
         <Link href="/play" className="btn orange stack" style={{ textDecoration: 'none' }}>
-          Continue game<small>Round {saved.state.round}, {saved.seats.length} players</small>
+          {t('home.continue')}<small>{t('home.continueNote', { round: saved.state.round, players: saved.seats.length })}</small>
         </Link>
       )}
       <Link href="/setup" className="btn stack" style={{ textDecoration: 'none' }}>
-        Pass and play<small>One phone, 2 to 6 players</small>
+        {t('home.pass')}<small>{t('home.passNote')}</small>
       </Link>
       <Link href="/join" className="btn stack" style={{ textDecoration: 'none' }}>
-        Join with QR code<small>Scan a friend’s screen or type a code</small>
+        {t('home.joinQr')}<small>{t('home.joinQrNote')}</small>
       </Link>
       <Link href="/online" className="btn stack" style={{ textDecoration: 'none' }}>
-        Play online with friends<small>Needs data</small>
+        {t('home.online')}<small>{t('home.onlineNote')}</small>
       </Link>
       <Link href="/host" className="btn stack" style={{ textDecoration: 'none' }}>
-        Host on Wi-Fi or hotspot<small>No internet needed</small>
+        {t('home.wifi')}<small>{t('home.wifiNote')}</small>
       </Link>
       <div className="btns spacer">
-        <Link href="/tutorial" className="btn ghost" style={{ minHeight: 44 }}>How to play</Link>
-        <Link href="/profile" className="btn ghost" style={{ minHeight: 44 }}>Profile</Link>
-        <Link href="/settings" className="btn ghost" style={{ minHeight: 44 }}>Settings</Link>
+        <Link href="/tutorial" className="btn ghost" style={{ minHeight: 44 }}>{t('home.howto')}</Link>
+        <Link href="/profile" className="btn ghost" style={{ minHeight: 44 }}>{t('home.profile')}</Link>
+        <Link href="/settings" className="btn ghost" style={{ minHeight: 44 }}>{t('home.settings')}</Link>
       </div>
     </main>
   );

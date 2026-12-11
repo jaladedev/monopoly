@@ -16,7 +16,9 @@
 - [x] Card deck (from the pause menu) and Free Parking (nothing to collect)
 - [x] Tablet layouts (board, trade, properties), shown from 900px wide
 - [x] Sound effects (synthesised in the browser with Web Audio, no files; the Sound toggle turns them off)
-- [ ] Translations (Language choice is saved; only English text exists)
+- [x] Translations, first pass: Pidgin, Yorùbá, Igbo and Hausa for Home, Resume, Settings, Language, Accessibility, Profile, Sign-in, the turn buttons and the Pause menu (`lib/i18n/`). The Language screen switches as soon as a language is tapped
+- [ ] Translations: get a native speaker of each language to read `lib/i18n/{pcm,yo,ig,ha}.ts` (they are first drafts, and tone marks and dot-below letters matter)
+- [ ] Translations: still English only: the Wi-Fi host screen, Setup, Online and Join screens, decisions (buy, auction, trade, jail), Property, Game over, Rules, Tutorial, event cards, the game log and the engine's log lines, and error messages from sign-in
 - [x] Screen reader hints: new log lines are read out and the board label lists owners, houses and cash
 - [x] Data saver (online only; offline play downloads nothing): the room sends only the newest 40 log lines with each update, and the room list refreshes every 30 s instead of 5 (neither polls while the tab is hidden). Applies the next time you join a room (`npm run e2e:saver -w @lagos/rooms`)
 - [x] Auction-on-decline and build-evenly are engine options (switches in Setup, shown on the Rules screen)

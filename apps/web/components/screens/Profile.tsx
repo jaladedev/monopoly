@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PLAYER_COLORS } from '@lagos/engine';
 import { authConfigured, loadAuth, signOut } from '@/lib/auth';
+import type { Key } from '@/lib/i18n';
 import type { AuthSession } from '@/lib/auth';
 import { pushSoon, syncProfile } from '@/lib/cloud';
 import { NAME_MAX, loadName, loadProfile, saveColor, saveName, sinceLabel, winRate } from '@/lib/profile';
 import type { Profile } from '@/lib/profile';
-
-const COLOR_NAME: Record<string, string> = { '#0B6B3A': 'Green', '#D4468B': 'Pink', '#F28C28': 'Orange', '#7EC8E3': 'Sky blue', '#2D4F9E': 'Blue', '#D9342B': 'Red' };
+import { useT } from '@/lib/use-t';
 
 function Stat({ figure, label }: { figure: string; label: string }) {
   return (
@@ -22,6 +22,7 @@ function Stat({ figure, label }: { figure: string; label: string }) {
 
 /** Name, token colour and record, saved on this phone. Wins and games are counted when a game ends. */
 export function ProfileScreen() {
+  const t = useT();
   const [name, setName] = useState('');
   const [p, setP] = useState<Profile | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // the draft while the name is being edited
@@ -33,7 +34,7 @@ export function ProfileScreen() {
   }, []);
   if (!p) return <main className="screen light" style={{ paddingTop: 44 }} aria-busy="true" />;
 
-  const shown = name.trim() || 'Player';
+  const shown = name.trim() || t('profile.player');
   const commit = () => {
     if (editing === null) return;
     const n = editing.trim().slice(0, NAME_MAX);
@@ -43,58 +44,58 @@ export function ProfileScreen() {
   const since = sinceLabel(p.since);
 
   return (
-    <main className="screen light" style={{ paddingTop: 44 }} aria-label="Profile">
+    <main className="screen light" style={{ paddingTop: 44 }} aria-label={t('profile.aria')}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 10 }}>
         <span className="dot" aria-hidden="true" style={{ width: 64, height: 64, background: p.color }} />
         <div>
           <h1>{shown}</h1>
-          <p>{since ? `Plays since ${since}` : 'New player'}</p>
+          <p>{since ? t('profile.since', { date: since }) : t('profile.new')}</p>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }} aria-label="Your record">
-        <Stat figure={String(p.games)} label="Games" />
-        <Stat figure={String(p.wins)} label="Wins" />
-        <Stat figure={`${winRate(p)}%`} label="Win rate" />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }} aria-label={t('profile.record')}>
+        <Stat figure={String(p.games)} label={t('profile.games')} />
+        <Stat figure={String(p.wins)} label={t('profile.wins')} />
+        <Stat figure={`${winRate(p)}%`} label={t('profile.rate')} />
       </div>
 
       <div className="card">
-        <b style={{ fontSize: 13 }}>Token</b>
-        <div role="radiogroup" aria-label="Token colour" style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13 }}>{t('profile.token')}</b>
+        <div role="radiogroup" aria-label={t('profile.tokenAria')} style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
           {PLAYER_COLORS.map((c) => (
-            <button key={c} role="radio" aria-checked={p.color === c} aria-label={COLOR_NAME[c] ?? c}
+            <button key={c} role="radio" aria-checked={p.color === c} aria-label={t(`color.${c}` as Key)}
               className="dot" onClick={() => { setP(saveColor(c)); pushSoon(); }}
               style={{ width: 40, height: 40, background: c, padding: 0, boxShadow: p.color === c ? '0 0 0 3px var(--ink)' : undefined }} />
           ))}
         </div>
-        <p style={{ fontSize: 12, marginTop: 10 }}>Used for you in new games, on this phone and online.</p>
+        <p style={{ fontSize: 12, marginTop: 10 }}>{t('profile.tokenNote')}</p>
       </div>
 
-      {!authConfigured() && <p style={{ fontSize: 12 }}>Your record is saved on this phone.</p>}
+      {!authConfigured() && <p style={{ fontSize: 12 }}>{t('profile.savedHere')}</p>}
       {authConfigured() && (auth
         ? (
           <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ flex: 1, fontSize: 13 }}>Signed in as <b>{auth.email}</b>. Your record is kept for you online.</span>
-            <button className="btn ghost" style={{ minHeight: 40, width: 'auto', padding: '0 14px' }} onClick={() => { void signOut(); setAuth(null); }}>Sign out</button>
+            <span style={{ flex: 1, fontSize: 13 }}>{t('profile.signedInAs')} <b>{auth.email}</b>. {t('profile.keptOnline')}</span>
+            <button className="btn ghost" style={{ minHeight: 40, width: 'auto', padding: '0 14px' }} onClick={() => { void signOut(); setAuth(null); }}>{t('profile.signOut')}</button>
           </div>
         )
-        : <Link href="/signin" className="btn ghost">Save your progress</Link>)}
+        : <Link href="/signin" className="btn ghost">{t('profile.saveProgress')}</Link>)}
 
       {editing === null ? (
         <div className="btns spacer">
-          <Link href="/" className="btn ghost">Back</Link>
-          <button className="btn orange" onClick={() => setEditing(name)}>Edit name</button>
+          <Link href="/" className="btn ghost">{t('common.back')}</Link>
+          <button className="btn orange" onClick={() => setEditing(name)}>{t('profile.editName')}</button>
         </div>
       ) : (
         <div className="spacer" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <label className="card" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 14, color: 'var(--muted)' }}>Your name</span>
+            <span style={{ fontSize: 14, color: 'var(--muted)' }}>{t('profile.yourName')}</span>
             <input className="name-input" autoFocus value={editing} maxLength={NAME_MAX} autoComplete="nickname"
               onChange={(e) => setEditing(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} />
           </label>
           <div className="btns">
-            <button className="btn ghost" onClick={() => setEditing(null)}>Cancel</button>
-            <button className="btn orange" onClick={commit} disabled={!editing.trim()}>Save</button>
+            <button className="btn ghost" onClick={() => setEditing(null)}>{t('common.cancel')}</button>
+            <button className="btn orange" onClick={commit} disabled={!editing.trim()}>{t('common.save')}</button>
           </div>
         </div>
       )}

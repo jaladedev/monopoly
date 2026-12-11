@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CARDS } from '@lagos/engine';
 import type { Card, DeckName, GameState } from '@lagos/engine';
 import { Dot } from './ui';
+import { useT } from '@/lib/use-t';
 
 export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, onManage, onLeave, onResign }: {
   state: GameState; seat: number; canManage: boolean;
@@ -10,31 +11,32 @@ export function PauseScreen({ state, seat, canManage, onResume, onLog, onDeck, o
   /** Online games only: leave for good. Asks to confirm first. */
   onResign?: () => void;
 }) {
+  const t = useT();
   const [confirming, setConfirming] = useState(false);
   const row = { color: 'inherit', textDecoration: 'none', background: 'none', border: 0, width: '100%', fontSize: 15, textAlign: 'left' as const };
   return (
-    <main className="screen dark" style={{ paddingTop: 44 }} aria-label="Paused">
-      <h1>Paused</h1>
-      <p>Round {state.round} · {state.players[seat]!.name}’s turn</p>
+    <main className="screen dark" style={{ paddingTop: 44 }} aria-label={t('pause.title')}>
+      <h1>{t('pause.title')}</h1>
+      <p>{t('pause.sub', { round: state.round, name: state.players[seat]!.name })}</p>
       <div className="card">
-        <Link href="/rules" className="row" style={row}><span style={{ flex: 1 }}>Rules</span><b aria-hidden="true">›</b></Link>
-        <Link href="/settings" className="row" style={row}><span style={{ flex: 1 }}>Settings</span><b aria-hidden="true">›</b></Link>
-        <button className="row" style={row} onClick={onLog}><span style={{ flex: 1 }}>Game log</span><b aria-hidden="true">›</b></button>
-        <button className="row" style={row} onClick={onDeck}><span style={{ flex: 1 }}>Card deck</span><b aria-hidden="true">›</b></button>
-        {canManage && <button className="row" style={row} onClick={onManage}><span style={{ flex: 1 }}>My properties</span><b aria-hidden="true">›</b></button>}
+        <Link href="/rules" className="row" style={row}><span style={{ flex: 1 }}>{t('pause.rules')}</span><b aria-hidden="true">›</b></Link>
+        <Link href="/settings" className="row" style={row}><span style={{ flex: 1 }}>{t('pause.settings')}</span><b aria-hidden="true">›</b></Link>
+        <button className="row" style={row} onClick={onLog}><span style={{ flex: 1 }}>{t('pause.log')}</span><b aria-hidden="true">›</b></button>
+        <button className="row" style={row} onClick={onDeck}><span style={{ flex: 1 }}>{t('pause.deck')}</span><b aria-hidden="true">›</b></button>
+        {canManage && <button className="row" style={row} onClick={onManage}><span style={{ flex: 1 }}>{t('pause.properties')}</span><b aria-hidden="true">›</b></button>}
       </div>
       <div className="spacer" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <button className="btn orange" autoFocus onClick={onResume}>Resume</button>
+        <button className="btn orange" autoFocus onClick={onResume}>{t('pause.resume')}</button>
         {onResign ? (confirming
           ? <>
-              <p className="center" role="alert">Leave for good? Your cash is lost and your properties go back to the bank.</p>
-              <button className="btn ghost" onClick={onResign}>Yes, resign</button>
-              <button className="btn ghost" onClick={() => setConfirming(false)}>Stay in the game</button>
+              <p className="center" role="alert">{t('pause.confirm')}</p>
+              <button className="btn ghost" onClick={onResign}>{t('pause.yesResign')}</button>
+              <button className="btn ghost" onClick={() => setConfirming(false)}>{t('pause.stay')}</button>
             </>
-          : <button className="btn ghost" onClick={() => setConfirming(true)}>Resign and leave</button>)
+          : <button className="btn ghost" onClick={() => setConfirming(true)}>{t('pause.resign')}</button>)
           : <>
-              <button className="btn ghost" onClick={onLeave}>Leave game</button>
-              <p className="center">Your game stays saved on this phone.</p>
+              <button className="btn ghost" onClick={onLeave}>{t('pause.leave')}</button>
+              <p className="center">{t('pause.saved')}</p>
             </>}
       </div>
     </main>

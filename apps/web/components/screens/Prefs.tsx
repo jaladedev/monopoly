@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '@/lib/settings';
 import type { Lang, Settings } from '@/lib/settings';
+import { makeT } from '@/lib/i18n';
+import type { T } from '@/lib/i18n';
 
 /** Draft-then-Save, as in the design: nothing changes until Save is tapped. */
 function usePrefsDraft(): [Settings, (p: Partial<Settings>) => void, () => void] {
@@ -25,7 +27,7 @@ function Switch({ label, note, on, onChange }: { label: string; note?: string; o
   );
 }
 
-function Shell({ title, intro, onSave, children }: { title: string; intro?: string; onSave: () => void; children: ReactNode }) {
+function Shell({ t, title, intro, onSave, children }: { t: T; title: string; intro?: string; onSave: () => void; children: ReactNode }) {
   const router = useRouter();
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
@@ -33,8 +35,8 @@ function Shell({ title, intro, onSave, children }: { title: string; intro?: stri
       {intro && <p>{intro}</p>}
       {children}
       <div className="btns spacer">
-        <button className="btn ghost" onClick={() => router.back()}>Cancel</button>
-        <button className="btn orange" onClick={onSave}>Save</button>
+        <button className="btn ghost" onClick={() => router.back()}>{t('common.cancel')}</button>
+        <button className="btn orange" onClick={onSave}>{t('common.save')}</button>
       </div>
     </main>
   );
@@ -42,42 +44,44 @@ function Shell({ title, intro, onSave, children }: { title: string; intro?: stri
 
 export function SettingsPage() {
   const [s, set, save] = usePrefsDraft();
+  const t = makeT(s.language);
   const LABEL: Record<Lang, string> = { en: 'English', pcm: 'Pidgin', yo: 'Yorùbá', ig: 'Igbo', ha: 'Hausa' };
   return (
-    <Shell title="Settings" intro="Saved on this phone. They apply the next time a screen opens." onSave={save}>
+    <Shell t={t} title={t('settings.title')} intro={t('settings.intro')} onSave={save}>
       <div className="card">
-        <Switch label="Sound" note="Sound effects are not in the game yet" on={s.sound} onChange={(v) => set({ sound: v })} />
-        <Switch label="Vibration" on={s.vibration} onChange={(v) => set({ vibration: v })} />
+        <Switch label={t('settings.sound')} note={t('settings.soundNote')} on={s.sound} onChange={(v) => set({ sound: v })} />
+        <Switch label={t('settings.vibration')} on={s.vibration} onChange={(v) => set({ vibration: v })} />
         <Link href="/language" className="row" style={{ color: 'inherit', textDecoration: 'none' }}>
-          <span style={{ flex: 1, fontSize: 15 }}>Language</span><b>{LABEL[s.language]} ›</b>
+          <span style={{ flex: 1, fontSize: 15 }}>{t('settings.language')}</span><b>{LABEL[s.language]} ›</b>
         </Link>
         <Link href="/access" className="row" style={{ color: 'inherit', textDecoration: 'none' }}>
-          <span style={{ flex: 1, fontSize: 15 }}>Accessibility</span><b>›</b>
+          <span style={{ flex: 1, fontSize: 15 }}>{t('settings.access')}</span><b>›</b>
         </Link>
         <Link href="/rules" className="row" style={{ color: 'inherit', textDecoration: 'none' }}>
-          <span style={{ flex: 1, fontSize: 15 }}>House rules</span><b>›</b>
+          <span style={{ flex: 1, fontSize: 15 }}>{t('settings.rules')}</span><b>›</b>
         </Link>
       </div>
     </Shell>
   );
 }
 
-const LANGS: { id: Lang; name: string; note: string }[] = [
-  { id: 'en', name: 'English', note: 'Default' },
-  { id: 'pcm', name: 'Pidgin', note: 'Naija style' },
-  { id: 'yo', name: 'Yorùbá', note: '' },
-  { id: 'ig', name: 'Igbo', note: '' },
-  { id: 'ha', name: 'Hausa', note: '' },
+const LANGS: { id: Lang; name: string; note?: 'lang.default' | 'lang.naija' }[] = [
+  { id: 'en', name: 'English', note: 'lang.default' },
+  { id: 'pcm', name: 'Pidgin', note: 'lang.naija' },
+  { id: 'yo', name: 'Yorùbá' },
+  { id: 'ig', name: 'Igbo' },
+  { id: 'ha', name: 'Hausa' },
 ];
 
 export function LanguagePage() {
   const [s, set, save] = usePrefsDraft();
+  const t = makeT(s.language); // the screen switches as soon as a language is tapped, before Save
   return (
-    <Shell title="Language" intro="Only English is translated so far. Your pick is saved for when the others arrive." onSave={save}>
+    <Shell t={t} title={t('lang.title')} intro={t('lang.intro')} onSave={save}>
       <div className="card" role="radiogroup" aria-label="Language">
         {LANGS.map((l) => (
           <button key={l.id} role="radio" aria-checked={s.language === l.id} className="row lang" onClick={() => set({ language: l.id })}>
-            <span style={{ flex: 1, textAlign: 'left', fontSize: 15 }}><b>{l.name}</b>{l.note && <span className="sub">{l.note}</span>}</span>
+            <span style={{ flex: 1, textAlign: 'left', fontSize: 15 }}><b>{l.name}</b>{l.note && <span className="sub">{t(l.note)}</span>}</span>
             <span className="radio" aria-hidden="true" />
           </button>
         ))}
@@ -88,15 +92,16 @@ export function LanguagePage() {
 
 export function AccessPage() {
   const [s, set, save] = usePrefsDraft();
+  const t = makeT(s.language);
   return (
-    <Shell title="Accessibility" onSave={save}>
+    <Shell t={t} title={t('access.title')} onSave={save}>
       <div className="card">
-        <Switch label="Larger text" on={s.largeText} onChange={(v) => set({ largeText: v })} />
-        <Switch label="Colour-blind-safe groups" note="Adds a pattern to each colour group on the board" on={s.colourBlind} onChange={(v) => set({ colourBlind: v })} />
-        <Switch label="Reduce motion" note="Dice and tokens jump instead of moving" on={s.reduceMotion} onChange={(v) => set({ reduceMotion: v })} />
-        <Switch label="Screen reader hints" on={s.readerHints} onChange={(v) => set({ readerHints: v })} />
-        <Switch label="Haptics" note="Short buzz when dice land" on={s.haptics} onChange={(v) => set({ haptics: v })} />
-        <Switch label="Data saver" note="Online play: smaller game updates and a slower room list. Applies the next time you join a room" on={s.dataSaver} onChange={(v) => set({ dataSaver: v })} />
+        <Switch label={t('access.largeText')} on={s.largeText} onChange={(v) => set({ largeText: v })} />
+        <Switch label={t('access.colourBlind')} note={t('access.colourBlindNote')} on={s.colourBlind} onChange={(v) => set({ colourBlind: v })} />
+        <Switch label={t('access.reduceMotion')} note={t('access.reduceMotionNote')} on={s.reduceMotion} onChange={(v) => set({ reduceMotion: v })} />
+        <Switch label={t('access.reader')} on={s.readerHints} onChange={(v) => set({ readerHints: v })} />
+        <Switch label={t('access.haptics')} note={t('access.hapticsNote')} on={s.haptics} onChange={(v) => set({ haptics: v })} />
+        <Switch label={t('access.dataSaver')} note={t('access.dataSaverNote')} on={s.dataSaver} onChange={(v) => set({ dataSaver: v })} />
       </div>
     </Shell>
   );
