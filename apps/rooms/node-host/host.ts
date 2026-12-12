@@ -1,0 +1,127 @@
+/**
+ * Runs rooms on plain Node, with no Cloudflare: the same `RoomCore` the Durable Object uses, kept in memory.
+ * Rooms live only as long as this process does. Used to host a game on a laptop, and the model for hosting from a phone.
+ *
+ *   PORT (default 8787)  HOST (default 0.0.0.0)  ALLOWED_ORIGINS, IDLE_MS, BOT_STEP_MS as on the Worker.
+ */
+import { createServer } from 'node:http';
+import { WebSocketServer } from 'ws';
+import type { WebSocket } from 'ws';
+import { PUBLIC_ROOM_TTL_MS, ROOM_CODE, RoomCore, openRooms } from '@lagos/engine';
+import type { RegistryEntry, RoomSocket, RoomStorage } from '@lagos/engine';
+
+/** Storage in memory, with one alarm backed by a timer. */
+export class MemoryStorage implements RoomStorage {
+  private data = new Map<string, unknown>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  constructor(private onAlarm: () => void) {}
+  get size(): number { return this.data.size; }
+  async get<T = unknown>(key: string): Promise<T | undefined> { return this.data.get(key) as T | undefined; }
+  async put(a: string | Record<string, unknown>, b?: unknown): Promise<void> {
+    if (typeof a === 'string') this.data.set(a, structuredClone(b));
+    else for (const [k, v] of Object.entries(a)) this.data.set(k, structuredClone(v));
+  }
+  async delete(key: string): Promise<void> { this.data.delete(key); }
+  async deleteAll(): Promise<void> { this.data.clear(); }
+  async setAlarm(at: number): Promise<void> {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; this.onAlarm(); }, Math.max(0, at - Date.now()));
+  }
+  async deleteAlarm(): Promise<void> { if (this.timer) clearTimeout(this.timer); this.timer = null; }
+}
+
+export interface HostOptions { port?: number; host?: string; allowedOrigins?: string; idleMs?: number; botStepMs?: number }
+
+export function startHost(opts: HostOptions = {}) {
+  const allowed = (opts.allowedOrigins ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  const registry = new Map<string, RegistryEntry>();
+  const rooms = new Map<string, { core: RoomCore; storage: MemoryStorage; sockets: Set<RoomSocket> }>();
+
+  function room(code: string) {
+    let r = rooms.get(code);
+    if (r) return r;
+    const sockets = new Set<RoomSocket>();
+    const storage: MemoryStorage = new MemoryStorage(() => {
+      // A failed alarm must not take the host down.
+      core.alarm().then(() => { if (sockets.size === 0 && storage.size === 0) rooms.delete(code); }).catch((e) => console.error('alarm failed', e));
+    });
+    const core = new RoomCore({
+      storage,
+      sockets: () => [...sockets],
+      registry: {
+        upsert: async (e) => { registry.set(e.code, { ...e, at: Date.now() }); },
+        remove: async (c) => { registry.delete(c); },
+      },
+      idleMs: opts.idleMs,
+      botStepMs: opts.botStepMs,
+    });
+    r = { core, storage, sockets };
+    rooms.set(code, r);
+    return r;
+  }
+
+  const originOk = (origin: string | undefined) => allowed.length === 0 || origin === undefined || allowed.includes(origin);
+
+  const server = createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (req.method === 'GET' && req.url?.split('?')[0] === '/rooms') {
+      const all = [...registry.values()];
+      const list = openRooms(all, Date.now());
+      const live = new Set(list.map((x) => x.code));
+      for (const e of all) if (!live.has(e.code) && e.at + PUBLIC_ROOM_TTL_MS <= Date.now()) registry.delete(e.code);
+      const headers: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin' };
+      if (allowed.length === 0) headers['access-control-allow-origin'] = '*';
+      else if (origin !== undefined && originOk(origin)) headers['access-control-allow-origin'] = origin;
+      res.writeHead(200, headers).end(JSON.stringify({ rooms: list }));
+      return;
+    }
+    res.writeHead(404).end('Not found');
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const m = (req.url ?? '').split('?')[0]!.match(ROOM_CODE);
+    if (!m) { socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); return; }
+    if (!originOk(req.headers.origin)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => connect(m[1]!, ws));
+  });
+
+  function connect(code: string, ws: WebSocket) {
+    const r = room(code);
+    let note: { id?: number; saver?: boolean } | null = null;
+    const sock: RoomSocket = {
+      send: (data) => ws.send(data),
+      close: (c) => ws.close(c === 1005 || c === 1006 || c === undefined ? 1000 : c),
+      attach: (n) => { note = n; },
+      attachment: () => note,
+    };
+    r.sockets.add(sock);
+    void r.core.setCode(code);
+    // One message at a time per room, like a Durable Object, so two quick messages never interleave their reads and writes.
+    let queue: Promise<unknown> = Promise.resolve();
+    const turn = (f: () => Promise<void>) => { queue = queue.then(f).catch((e) => console.error('room error', e)); return queue; };
+    ws.on('message', (raw, isBinary) => { if (!isBinary) void turn(() => r.core.message(sock, raw.toString())); });
+    const gone = (f: (s: RoomSocket) => Promise<void>) => { r.sockets.delete(sock); void turn(() => f(sock)); };
+    ws.on('close', (c) => gone((s) => r.core.closed(s, c)));
+    ws.on('error', () => gone((s) => r.core.errored(s)));
+  }
+
+  return new Promise<{ port: number; close: () => Promise<void> }>((resolve) => {
+    server.listen(opts.port ?? 8787, opts.host ?? '0.0.0.0', () => {
+      const addr = server.address();
+      resolve({
+        port: typeof addr === 'object' && addr ? addr.port : opts.port ?? 8787,
+        close: () => new Promise((done) => { for (const r of rooms.values()) void r.storage.deleteAlarm(); wss.clients.forEach((c) => c.terminate()); server.close(() => done()); }),
+      });
+    });
+  });
+}
+
+// Run directly: node dist/host.cjs
+if (typeof require !== 'undefined' && require.main === module) {
+  const env = process.env;
+  startHost({
+    port: Number(env.PORT) || 8787, host: env.HOST || '0.0.0.0', allowedOrigins: env.ALLOWED_ORIGINS,
+    idleMs: Number(env.IDLE_MS) || undefined, botStepMs: Number(env.BOT_STEP_MS) || undefined,
+  }).then((h) => console.log(`Lagos Tycoon rooms listening on port ${h.port}`));
+}

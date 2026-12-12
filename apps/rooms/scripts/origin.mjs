@@ -2,6 +2,7 @@
 //   cd apps/rooms && npx wrangler dev --local --port 8788 --var ALLOWED_ORIGINS:https://good.example
 //   BASE=http://localhost:8788 npm run e2e:origin -w @lagos/rooms
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 
 const BASE = new URL(process.env.BASE ?? 'http://localhost:8788');
 const GOOD = process.env.GOOD_ORIGIN ?? 'https://good.example';
@@ -10,7 +11,7 @@ const ok = (cond, msg) => { console.log(cond ? 'PASS' : 'FAIL', msg); if (!cond)
 
 /** Raw WebSocket upgrade request, so the Origin header can be chosen. Resolves to 'upgraded' or the HTTP status. */
 const upgrade = (origin) => new Promise((resolve) => {
-  const headers = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': Buffer.from(String(Math.random())).toString('base64') };
+  const headers = { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': randomBytes(16).toString('base64') };
   if (origin) headers.Origin = origin;
   const req = http.request({ host: BASE.hostname, port: BASE.port, path: `/room/${code()}`, headers });
   req.on('upgrade', (_res, socket) => { socket.destroy(); resolve('upgraded'); });

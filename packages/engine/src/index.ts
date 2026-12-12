@@ -9,3 +9,4 @@ export * from './chat';
 export * from './saver';
 export * from './lobby';
 export type * from './protocol';
+export * from './room';
