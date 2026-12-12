@@ -29,7 +29,7 @@
 - [x] Host on Wi-Fi or hotspot from a laptop or PC: `npm run host`, `/host` screen with QR code (the rooms server runs locally; `scripts/host.mjs`, `lib/lan.ts`). Tested with the room end-to-end script over a non-loopback address; not yet tried on real phones
 - [x] Room logic is now portable: `RoomCore` in the engine, with the Durable Object and a plain Node host (`npm run host -w @lagos/rooms`) as thin wrappers; every `e2e:*` script passes on both
 - [ ] Host from a phone (no laptop): the Android app (Capacitor) is not built. Remaining steps, and why the web app cannot yet be served from a phone (the room page is server-rendered), are in `docs/phone-hosting.md`
-- [ ] Make the room page static (read the code in the browser) so the web app can be exported to plain files
+- [x] Make the room page static (read the code in the browser) so the web app can be exported to plain files
 - [ ] `e2e:bots` is flaky (fails about 3 runs in 8, before and after these changes): it assumes a bot turn always has 3 or more updates, and a short turn has 2
 - [x] Public room list: the host can tick "Show my room in the public list"; open rooms appear on the Join screen (a registry Durable Object, `GET /rooms`; `npm run e2e:list -w @lagos/rooms`)
 - [x] Reconnect: dropped player's seat is held 5 minutes (countdown on the turn screen), then a bot plays it; the host can call the bot sooner; the player takes the seat back by returning

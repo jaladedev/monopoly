@@ -1,8 +1,7 @@
-import { JoinScreen } from '@/components/screens/Online';
+import JoinPage from '@/components/JoinPage';
 
 export const metadata = { title: 'Lagos Tycoon · Join a game' };
 
-export default async function Join({ searchParams }: { searchParams: Promise<{ code?: string }> }) {
-  const { code } = await searchParams;
-  return <JoinScreen initialCode={code ?? ''} />;
+export default function Join() {
+  return <JoinPage />;
 }

@@ -3,8 +3,11 @@
  * Rooms live only as long as this process does. Used to host a game on a laptop, and the model for hosting from a phone.
  *
  *   PORT (default 8787)  HOST (default 0.0.0.0)  ALLOWED_ORIGINS, IDLE_MS, BOT_STEP_MS as on the Worker.
+ *   STATIC_DIR: serve the exported web app (apps/web/out) too, so one port carries the app and the rooms.
  */
 import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { PUBLIC_ROOM_TTL_MS, ROOM_CODE, RoomCore, openRooms } from '@lagos/engine';
@@ -30,7 +33,25 @@ export class MemoryStorage implements RoomStorage {
   async deleteAlarm(): Promise<void> { if (this.timer) clearTimeout(this.timer); this.timer = null; }
 }
 
-export interface HostOptions { port?: number; host?: string; allowedOrigins?: string; idleMs?: number; botStepMs?: number }
+export interface HostOptions { port?: number; host?: string; allowedOrigins?: string; idleMs?: number; botStepMs?: number; /** A folder of exported web app files (`apps/web/out`) to serve from the same port. */ staticDir?: string }
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.map': 'application/json',
+};
+
+/** The file for a web address under `dir`: `/room` is `room.html`, `/` is `index.html`. Never anything outside `dir`. */
+export async function findStatic(dir: string, urlPath: string): Promise<string | null> {
+  let rel: string;
+  try { rel = normalize(decodeURIComponent(urlPath)); } catch { return null; }
+  const root = resolve(dir);
+  const base = resolve(join(root, rel));
+  if (base !== root && !base.startsWith(root + sep)) return null;
+  for (const candidate of [base, `${base}.html`, join(base, 'index.html')]) {
+    try { if ((await stat(candidate)).isFile()) return candidate; } catch { /* try the next */ }
+  }
+  return null;
+}
 
 export function startHost(opts: HostOptions = {}) {
   const allowed = (opts.allowedOrigins ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
@@ -73,6 +94,17 @@ export function startHost(opts: HostOptions = {}) {
       if (allowed.length === 0) headers['access-control-allow-origin'] = '*';
       else if (origin !== undefined && originOk(origin)) headers['access-control-allow-origin'] = origin;
       res.writeHead(200, headers).end(JSON.stringify({ rooms: list }));
+      return;
+    }
+    if (opts.staticDir && (req.method === 'GET' || req.method === 'HEAD')) {
+      const path = (req.url ?? '/').split('?')[0]!;
+      findStatic(opts.staticDir, path).then(async (file) => {
+        const found = file ?? (await findStatic(opts.staticDir!, '/404'));
+        if (!found) { res.writeHead(404).end('Not found'); return; }
+        const body = await readFile(found);
+        res.writeHead(file ? 200 : 404, { 'content-type': TYPES[extname(found)] ?? 'application/octet-stream', 'content-length': body.length, 'cache-control': found.includes('/_next/static/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+        res.end(req.method === 'HEAD' ? undefined : body);
+      }).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
       return;
     }
     res.writeHead(404).end('Not found');
@@ -122,6 +154,6 @@ if (typeof require !== 'undefined' && require.main === module) {
   const env = process.env;
   startHost({
     port: Number(env.PORT) || 8787, host: env.HOST || '0.0.0.0', allowedOrigins: env.ALLOWED_ORIGINS,
-    idleMs: Number(env.IDLE_MS) || undefined, botStepMs: Number(env.BOT_STEP_MS) || undefined,
+    idleMs: Number(env.IDLE_MS) || undefined, botStepMs: Number(env.BOT_STEP_MS) || undefined, staticDir: env.STATIC_DIR,
   }).then((h) => console.log(`Lagos Tycoon rooms listening on port ${h.port}`));
 }

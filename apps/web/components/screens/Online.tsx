@@ -41,7 +41,7 @@ export function OnlineScreen() {
   const [listed, setListed] = useState(false);
   const create = () => {
     saveName(name.trim());
-    router.push(`/room/${makeCode()}?new=1${listed ? '&public=1' : ''}`);
+    router.push(`/room?code=${makeCode()}&new=1${listed ? '&public=1' : ''}`);
   };
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
@@ -153,7 +153,7 @@ export function JoinScreen({ initialCode = '' }: { initialCode?: string }) {
   const t = useT();
   const [name, setName] = useName();
   const [code, setCode] = useState(cleanCode(initialCode));
-  const go = (c: string) => { saveName(name.trim()); router.push(`/room/${c}`); };
+  const go = (c: string) => { saveName(name.trim()); router.push(`/room?code=${c}`); };
   const chars = code.padEnd(CODE_LENGTH, '_').split('');
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
