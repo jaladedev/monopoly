@@ -1,10 +1,14 @@
+'use client';
+
 import Link from 'next/link';
 import { BOARD } from '@lagos/engine';
 import type { GameState } from '@lagos/engine';
 import { Dot, Line, Screen } from './ui';
 import { naira } from '@/lib/geo';
+import { useT } from '@/lib/use-t';
 
 export function GameOverScreen({ state, colors, bots }: { state: GameState; colors: string[]; bots: boolean[] }) {
+  const t = useT();
   // Winner first, then whoever lasted longest.
   const ranked = state.players
     .map((p, i) => ({ p, i }))
@@ -15,27 +19,27 @@ export function GameOverScreen({ state, colors, bots }: { state: GameState; colo
     <Screen tone="dark">
       <div className="center" style={{ marginTop: 12 }}>
         <div className="hero" aria-hidden="true">🏆</div>
-        <p>Game over · round {state.round}</p>
-        <h1>{state.players[state.winner!]!.name} owns Lagos</h1>
-        {lastOut > 0 && <p style={{ marginTop: 6 }}>Last rival bankrupt in round {lastOut}.</p>}
+        <p>{t('over.round', { round: state.round })}</p>
+        <h1>{t('over.owns', { name: state.players[state.winner!]!.name })}</h1>
+        {lastOut > 0 && <p style={{ marginTop: 6 }}>{t('over.last', { round: lastOut })}</p>}
       </div>
       <div className="card">
         {ranked.map(({ p, i }, n) => (
           <div className="row" key={p.id}>
             <Dot color={colors[i]!} />
-            <span style={{ flex: 1 }}>{n + 1}. {p.name}{bots[i] ? ' (bot)' : ''}</span>
-            {p.bankrupt ? <span className="tag out">Bankrupt{p.bankruptRound ? `, round ${p.bankruptRound}` : ''}</span> : <b>{naira(p.cash)}</b>}
+            <span style={{ flex: 1 }}>{n + 1}. {p.name}{bots[i] ? ` ${t('auction.bot')}` : ''}</span>
+            {p.bankrupt ? <span className="tag out">{p.bankruptRound ? t('over.bankruptRound', { round: p.bankruptRound }) : t('over.bankrupt')}</span> : <b>{naira(p.cash)}</b>}
           </div>
         ))}
       </div>
       {((landlord.rentCollected ?? 0) > 0 || state.biggestBuy) && (
         <div className="card">
-          {(landlord.rentCollected ?? 0) > 0 && <Line label="Most rent collected">{landlord.name} {naira(landlord.rentCollected!)}</Line>}
-          {state.biggestBuy && <Line label="Biggest buy">{BOARD[state.biggestBuy.square]!.name} {naira(state.biggestBuy.price)}</Line>}
+          {(landlord.rentCollected ?? 0) > 0 && <Line label={t('over.mostRent')}>{landlord.name} {naira(landlord.rentCollected!)}</Line>}
+          {state.biggestBuy && <Line label={t('over.biggest')}>{BOARD[state.biggestBuy.square]!.name} {naira(state.biggestBuy.price)}</Line>}
         </div>
       )}
-      <Link href="/setup" className="btn orange spacer">Play again</Link>
-      <Link href="/" className="btn ghost">Back to home</Link>
+      <Link href="/setup" className="btn orange spacer">{t('over.again')}</Link>
+      <Link href="/" className="btn ghost">{t('over.home')}</Link>
     </Screen>
   );
 }
