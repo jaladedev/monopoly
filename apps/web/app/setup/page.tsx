@@ -9,14 +9,12 @@ import { TOKEN_COLORS, naira } from '@/lib/geo';
 import { loadName, loadProfile } from '@/lib/profile';
 import { saveSession } from '@/lib/session';
 import type { SeatConfig } from '@/lib/session';
+import { useT } from '@/lib/use-t';
+import type { Key, T } from '@/lib/i18n';
 
 const CASH = [1000, 1500, 2500];
-const label = (b: BotLevel | null): string => (b ? `Bot · ${b[0]!.toUpperCase()}${b.slice(1)}` : 'Human');
-const LEVELS: { id: BotLevel; name: string; note: string }[] = [
-  { id: 'cautious', name: 'Cautious', note: 'Saves cash, builds slowly.' },
-  { id: 'balanced', name: 'Balanced', note: 'Buys most tiles, bids fairly.' },
-  { id: 'aggressive', name: 'Aggressive', note: 'Buys everything and bids high.' },
-];
+const label = (t: T, b: BotLevel | null): string => (b ? t('setup.botLabel', { level: t(`setup.${b}` as Key) }) : t('setup.human'));
+const LEVELS: BotLevel[] = ['cautious', 'balanced', 'aggressive'];
 
 const DEFAULTS: SeatConfig[] = [
   { name: 'Tunde', color: TOKEN_COLORS[0]!, bot: null },
@@ -27,6 +25,7 @@ const DEFAULTS: SeatConfig[] = [
 
 export default function Setup() {
   const router = useRouter();
+  const t = useT();
   const [seats, setSeats] = useState<SeatConfig[]>(DEFAULTS);
   const [cash, setCash] = useState(1500);
   const [jackpot, setJackpot] = useState(false);
@@ -60,13 +59,13 @@ export default function Setup() {
   const add = () => {
     if (seats.length >= 6) return;
     const color = TOKEN_COLORS.find((c) => !seats.some((s) => s.color === c)) ?? TOKEN_COLORS[0]!;
-    setSeats([...seats, { name: `Player ${seats.length + 1}`, color, bot: null }]);
+    setSeats([...seats, { name: t('setup.playerN', { n: seats.length + 1 }), color, bot: null }]);
   };
 
   const start = () => {
     const seen = new Map<string, number>();
     const cleaned = seats.map((s, n) => {
-      const base = s.name.trim() || `Player ${n + 1}`;
+      const base = s.name.trim() || t('setup.playerN', { n: n + 1 });
       const k = (seen.get(base.toLowerCase()) ?? 0) + 1;
       seen.set(base.toLowerCase(), k);
       return { ...s, name: k > 1 ? `${base} ${k}` : base };
@@ -82,23 +81,23 @@ export default function Setup() {
   const pick = (i: number) => { setLevel(seats[i]!.bot ?? 'balanced'); setPicking(i); };
 
   if (picking !== null && seats[picking]) {
-    const who = seats[picking]!.name.trim() || `Player ${picking + 1}`;
+    const who = seats[picking]!.name.trim() || t('setup.playerN', { n: picking + 1 });
     return (
       <main className="screen light" style={{ paddingTop: 44 }}>
-        <h1>Bot difficulty</h1>
-        <p>Pick how {who} plays.</p>
-        <div className="card" role="radiogroup" aria-label={`Difficulty for ${who}`}>
+        <h1>{t('setup.botTitle')}</h1>
+        <p>{t('setup.pickHow', { who })}</p>
+        <div className="card" role="radiogroup" aria-label={t('setup.diffFor', { who })}>
           {LEVELS.map((l) => (
-            <button key={l.id} role="radio" aria-checked={level === l.id} className="row lang" onClick={() => setLevel(l.id)}>
-              <span style={{ flex: 1, textAlign: 'left', fontSize: 15 }}><b>{l.name}</b><span className="sub">{l.note}</span></span>
+            <button key={l} role="radio" aria-checked={level === l} className="row lang" onClick={() => setLevel(l)}>
+              <span style={{ flex: 1, textAlign: 'left', fontSize: 15 }}><b>{t(`setup.${l}` as Key)}</b><span className="sub">{t(`setup.${l}Note` as Key)}</span></span>
               <span className="radio" aria-hidden="true" />
             </button>
           ))}
         </div>
-        {seats[picking]!.bot && <button className="link" onClick={() => { patch(picking, { bot: null }); setPicking(null); }}>Make {who} a human instead</button>}
+        {seats[picking]!.bot && <button className="link" onClick={() => { patch(picking, { bot: null }); setPicking(null); }}>{t('setup.makeHuman', { who })}</button>}
         <div className="btns spacer">
-          <button className="btn ghost" onClick={() => setPicking(null)}>Cancel</button>
-          <button className="btn orange" onClick={() => { patch(picking, { bot: level }); setPicking(null); }}>Save</button>
+          <button className="btn ghost" onClick={() => setPicking(null)}>{t('common.cancel')}</button>
+          <button className="btn orange" onClick={() => { patch(picking, { bot: level }); setPicking(null); }}>{t('common.save')}</button>
         </div>
       </main>
     );
@@ -106,49 +105,49 @@ export default function Setup() {
 
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
-      <h1>Who’s playing?</h1>
-      <p>Pass the phone. Tap a colour to change a token.</p>
+      <h1>{t('setup.title')}</h1>
+      <p>{t('setup.intro')}</p>
 
       <div className="card">
         {seats.map((s, i) => (
           <div className="row" key={i}>
-            <button className="dot" style={{ background: s.color }} aria-label={`Change colour for ${s.name || `player ${i + 1}`}`} onClick={() => patch(i, { color: nextColor(i) })} />
-            <input className="name-input" value={s.name} maxLength={14} aria-label={`Name for player ${i + 1}`} onChange={(e) => patch(i, { name: e.target.value })} />
-            <button className="tag" aria-label={`${s.name || `Player ${i + 1}`} is ${label(s.bot)}. Tap to change.`} onClick={() => pick(i)}>
-              {label(s.bot)}
+            <button className="dot" style={{ background: s.color }} aria-label={t('setup.changeColor', { who: s.name || t('setup.playerNLower', { n: i + 1 }) })} onClick={() => patch(i, { color: nextColor(i) })} />
+            <input className="name-input" value={s.name} maxLength={14} aria-label={t('setup.nameFor', { n: i + 1 })} onChange={(e) => patch(i, { name: e.target.value })} />
+            <button className="tag" aria-label={t('setup.isTap', { who: s.name || t('setup.playerN', { n: i + 1 }), kind: label(t, s.bot) })} onClick={() => pick(i)}>
+              {label(t, s.bot)}
             </button>
-            <button className="x" aria-label={`Remove ${s.name || `player ${i + 1}`}`} disabled={seats.length <= 2} onClick={() => setSeats(seats.filter((_, n) => n !== i))}>×</button>
+            <button className="x" aria-label={t('setup.remove', { who: s.name || t('setup.playerNLower', { n: i + 1 }) })} disabled={seats.length <= 2} onClick={() => setSeats(seats.filter((_, n) => n !== i))}>×</button>
           </div>
         ))}
       </div>
 
-      <button className="btn ghost" style={{ color: 'var(--ink)', minHeight: 46 }} disabled={seats.length >= 6} onClick={add}>+ Add player</button>
+      <button className="btn ghost" style={{ color: 'var(--ink)', minHeight: 46 }} disabled={seats.length >= 6} onClick={add}>{t('setup.add')}</button>
 
       <div className="card">
-        <b style={{ fontSize: 13 }}>Starting cash</b>
+        <b style={{ fontSize: 13 }}>{t('opt.startCash')}</b>
         <div className="btns" style={{ marginTop: 8 }}>
           {CASH.map((c) => <button key={c} className="chip" aria-pressed={cash === c} onClick={() => setCash(c)}>{naira(c)}</button>)}
         </div>
         <div className="row" style={{ marginTop: 8, borderBottom: 0, paddingBottom: 0 }}>
-          <span style={{ flex: 1, fontSize: 15 }}>Free Parking jackpot</span>
-          <button className="toggle" role="switch" aria-checked={jackpot} aria-label="Free Parking jackpot" onClick={() => setJackpot(!jackpot)} />
+          <span style={{ flex: 1, fontSize: 15 }}>{t('opt.jackpot')}</span>
+          <button className="toggle" role="switch" aria-checked={jackpot} aria-label={t('opt.jackpot')} onClick={() => setJackpot(!jackpot)} />
         </div>
         <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
-          <span style={{ flex: 1, fontSize: 15 }}>Auction when a player declines</span>
-          <button className="toggle" role="switch" aria-checked={auctionOnDecline} aria-label="Auction when a player declines" onClick={() => setAuction(!auctionOnDecline)} />
+          <span style={{ flex: 1, fontSize: 15 }}>{t('opt.auction')}</span>
+          <button className="toggle" role="switch" aria-checked={auctionOnDecline} aria-label={t('opt.auction')} onClick={() => setAuction(!auctionOnDecline)} />
         </div>
         <div className="row" style={{ borderBottom: 0, paddingBottom: 0 }}>
-          <span style={{ flex: 1, fontSize: 15 }}>Build evenly across a set</span>
-          <button className="toggle" role="switch" aria-checked={buildEvenly} aria-label="Build evenly across a set" onClick={() => setEvenly(!buildEvenly)} />
+          <span style={{ flex: 1, fontSize: 15 }}>{t('opt.evenly')}</span>
+          <button className="toggle" role="switch" aria-checked={buildEvenly} aria-label={t('opt.evenly')} onClick={() => setEvenly(!buildEvenly)} />
         </div>
-        <b style={{ fontSize: 13, display: 'block', marginTop: 12 }}>Time per move</b>
+        <b style={{ fontSize: 13, display: 'block', marginTop: 12 }}>{t('opt.turnTime')}</b>
         <div className="btns" style={{ marginTop: 8 }}>
-          {TURN_CHOICES.map((c) => <button key={c} className="chip" aria-pressed={turnSeconds === c} onClick={() => setTurnSeconds(c)}>{turnLabel(c)}</button>)}
+          {TURN_CHOICES.map((c) => <button key={c} className="chip" aria-pressed={turnSeconds === c} onClick={() => setTurnSeconds(c)}>{turnLabel(c, t('opt.off'))}</button>)}
         </div>
       </div>
 
-      {humans === 0 && <p>All players are bots, so you will be watching. Change one to Human to play.</p>}
-      <button className="btn orange spacer" onClick={start}>Start game</button>
+      {humans === 0 && <p>{t('setup.allBots')}</p>}
+      <button className="btn orange spacer" onClick={start}>{t('setup.start')}</button>
     </main>
   );
 }
