@@ -5,6 +5,14 @@ import { useEffect, useState } from 'react';
 import { hostKind } from '@/lib/lan';
 import type { HostKind } from '@/lib/lan';
 import { QR } from '../QR';
+import { useT } from '@/lib/use-t';
+
+/** Put a command or address in <code> inside a translated sentence: the sentence carries {cmd}, which we swap for a marker. */
+const MARK = '\u0001';
+function withCode(text: string, ...codes: string[]) {
+  let i = 0;
+  return text.split(MARK).flatMap((part, n) => (n === 0 ? [part] : [<code key={n}>{codes[i++] ?? ''}</code>, part]));
+}
 
 const Step = ({ n, children }: { n: number; children: React.ReactNode }) => (
   <div className="row"><span className="badge">{n}</span><span style={{ flex: 1 }}>{children}</span></div>
@@ -12,6 +20,7 @@ const Step = ({ n, children }: { n: number; children: React.ReactNode }) => (
 
 /** Host on Wi-Fi or hotspot: play with no internet by running the game server on one device in the room. */
 export function HostScreen({ kind: forced, origin: forcedOrigin }: { kind?: HostKind; origin?: string }) {
+  const t = useT();
   const [kind, setKind] = useState<HostKind | null>(forced ?? null);
   const [origin, setOrigin] = useState(forcedOrigin ?? '');
   useEffect(() => {
@@ -22,50 +31,50 @@ export function HostScreen({ kind: forced, origin: forcedOrigin }: { kind?: Host
 
   return (
     <main className="screen light" style={{ paddingTop: 44 }}>
-      <h1>Host on Wi-Fi or hotspot</h1>
-      <p>No internet needed. One device runs the game, and everyone else joins it over the same Wi-Fi or hotspot.</p>
+      <h1>{t('home.wifi')}</h1>
+      <p>{t('wifi.intro')}</p>
 
       {kind === 'lan' && (
         <>
           <div className="card" style={{ textAlign: 'center' }}>
-            <QR text={origin} size={170} label={`Game address ${origin}`} />
-            <p style={{ marginTop: 10 }}>Friends scan this with their camera, or open</p>
+            <QR text={origin} size={170} label={t('wifi.addrAria', { origin })} />
+            <p style={{ marginTop: 10 }}>{t('wifi.scan')}</p>
             <b style={{ wordBreak: 'break-all' }}>{origin}</b>
           </div>
           <div className="btns" style={{ flexDirection: 'column' }}>
-            <Link href="/online" className="btn orange">Create a room</Link>
-            <Link href="/join" className="btn ghost" style={{ minHeight: 46 }}>Join with code</Link>
+            <Link href="/online" className="btn orange">{t('wifi.create')}</Link>
+            <Link href="/join" className="btn ghost" style={{ minHeight: 46 }}>{t('wifi.joinCode')}</Link>
           </div>
         </>
       )}
 
       {kind === 'loopback' && (
         <div className="card" role="note">
-          <b>You opened this as localhost</b>
-          <p style={{ marginTop: 6 }}>Only this device can reach that address. Open the address that <code>npm run host</code> printed (it looks like http://192.168.0.12:3000) so friends can join, and this page will show a QR code for it.</p>
+          <b>{t('wifi.localTitle')}</b>
+          <p style={{ marginTop: 6 }}>{withCode(t('wifi.localText', { cmd: MARK, example: 'http://192.168.0.12:3000' }), 'npm run host')}</p>
         </div>
       )}
 
       {kind === 'internet' && (
         <div className="card">
-          <b>To play without internet</b>
-          <Step n={1}>On a laptop or PC, run <code>npm run host</code> in the game folder.</Step>
-          <Step n={2}>Turn on a hotspot, or use the room’s Wi-Fi, and connect the laptop and every phone to it.</Step>
-          <Step n={3}>Open the address the laptop prints. Create a room there, and friends scan the QR code or type the room code.</Step>
-          <p className="sub" style={{ marginTop: 8 }}>A phone cannot host yet. That needs the Android app.</p>
+          <b>{t('wifi.noNetTitle')}</b>
+          <Step n={1}>{withCode(t('wifi.s1', { cmd: MARK }), 'npm run host')}</Step>
+          <Step n={2}>{t('wifi.s2')}</Step>
+          <Step n={3}>{t('wifi.s3')}</Step>
+          <p className="sub" style={{ marginTop: 8 }}>{t('wifi.noPhone')}</p>
         </div>
       )}
 
       {kind === 'lan' && (
         <div className="card">
-          <b>For friends</b>
-          <Step n={1}>Connect to the same Wi-Fi or hotspot as this device.</Step>
-          <Step n={2}>Scan the QR code, or open the address above.</Step>
-          <Step n={3}>Enter the room code, or tap Join with QR code.</Step>
+          <b>{t('wifi.friendsTitle')}</b>
+          <Step n={1}>{t('wifi.f1')}</Step>
+          <Step n={2}>{t('wifi.f2')}</Step>
+          <Step n={3}>{t('wifi.f3', { join: t('home.joinQr') })}</Step>
         </div>
       )}
 
-      <div className="btns spacer"><Link href="/" className="link">Back</Link></div>
+      <div className="btns spacer"><Link href="/" className="link">{t('common.back')}</Link></div>
     </main>
   );
 }

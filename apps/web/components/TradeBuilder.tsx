@@ -8,6 +8,7 @@ import { GROUP_COLOR, naira } from '@/lib/geo';
 import type { Trade } from '@lagos/engine';
 import { hasHouses, ownedBy, tradePartners } from '@/lib/trade';
 import { useIsTablet } from '@/lib/use-tablet';
+import { useT } from '@/lib/use-t';
 
 interface Props { state: GameState; seat: number; colors: string[]; send: (a: Action) => void; onClose: () => void; draft?: Trade | null; toast?: string | null }
 
@@ -15,30 +16,31 @@ function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJai
   title: string; state: GameState; who: number; picked: number[]; toggle: (sq: number) => void;
   cash: number; setCash: (n: number) => void; jail: number; setJail: (n: number) => void;
 }) {
+  const t = useT();
   const p = state.players[who]!; const owned = ownedBy(state, who); const name = p.name;
   return (
     <fieldset className="pick">
       <legend>{title}</legend>
-      <label className="cashrow">Cash
+      <label className="cashrow">{t('tb.cash')}
         <input type="number" inputMode="numeric" min={0} max={p.cash} step={10} value={cash || ''} placeholder="0"
-          aria-label={`${title}: cash from ${name}`} onChange={(e) => setCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
-        <small>of {naira(p.cash)}</small>
+          aria-label={t('tb.cashFrom', { title, name })} onChange={(e) => setCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
+        <small>{t('tb.of', { amount: naira(p.cash) })}</small>
       </label>
-      {owned.length === 0 && <p>{name} owns no squares.</p>}
+      {owned.length === 0 && <p>{t('tb.owns', { name })}</p>}
       {owned.map((i) => {
         const sq = BOARD[i]!; const blocked = hasHouses(state, i);
         return (
           <label key={i} className="own">
             <input type="checkbox" checked={picked.includes(i)} disabled={blocked} onChange={() => toggle(i)} aria-label={`${title}: ${sq.name}`} />
             <span className="swatch" style={{ background: sq.group ? GROUP_COLOR[sq.group] : '#14201A' }} aria-hidden="true" />
-            <span className="nm">{sq.name}<small>{blocked ? 'Sell houses in this set first' : state.holdings[i]!.mortgaged ? 'Mortgaged' : naira(sq.price ?? 0)}</small></span>
+            <span className="nm">{sq.name}<small>{blocked ? t('tb.sellFirst') : state.holdings[i]!.mortgaged ? t('raise.mortgaged') : naira(sq.price ?? 0)}</small></span>
           </label>
         );
       })}
       {p.jailCards.length > 0 && (
         <label className="own">
-          <input type="checkbox" checked={jail > 0} onChange={(e) => setJail(e.target.checked ? 1 : 0)} aria-label={`${title}: Get out of jail free card`} />
-          <span className="nm">Get out of jail free card</span>
+          <input type="checkbox" checked={jail > 0} onChange={(e) => setJail(e.target.checked ? 1 : 0)} aria-label={`${title}: ${t('tb.jailCard')}`} />
+          <span className="nm">{t('tb.jailCard')}</span>
         </label>
       )}
     </fieldset>
@@ -46,6 +48,7 @@ function Picker({ title, state, who, picked, toggle, cash, setCash, jail, setJai
 }
 
 export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast = null }: Props) {
+  const t = useT();
   const tablet = useIsTablet();
   const partners = tradePartners(state, seat);
   const [to, setTo] = useState(draft?.to ?? partners[0]!);
@@ -58,9 +61,9 @@ export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast 
   const empty = !giveCash && !getCash && !giveSq.length && !getSq.length && !giveJail && !getJail;
 
   return (
-    <main className={`screen ${tablet ? 'dark' : 'light'} wide`} aria-label="Propose a trade">
-      <h1>Trade with {state.players[to]!.name}</h1>
-      <div className="btns" role="group" aria-label="Trade partner" style={{ flexWrap: 'wrap' }}>
+    <main className={`screen ${tablet ? 'dark' : 'light'} wide`} aria-label={t('tb.aria')}>
+      <h1>{t('trade.with', { name: state.players[to]!.name })}</h1>
+      <div className="btns" role="group" aria-label={t('tb.partner')} style={{ flexWrap: 'wrap' }}>
         {partners.map((i) => (
           <button key={i} className="chip" style={{ minWidth: 84 }} aria-pressed={to === i} onClick={() => pickPartner(i)}>
             <span className="dot" style={{ background: colors[i], display: 'inline-block', width: 12, height: 12, borderWidth: 1, verticalAlign: 'middle', marginRight: 6 }} aria-hidden="true" />
@@ -69,17 +72,17 @@ export function TradeBuilder({ state, seat, colors, send, onClose, draft, toast 
         ))}
       </div>
       <div className="cols">
-      <Picker title="You give" state={state} who={seat} picked={giveSq} toggle={(sq) => setGiveSq(flip(giveSq, sq))} cash={giveCash} setCash={setGiveCash} jail={giveJail} setJail={setGiveJail} />
-      <Picker title="You get" state={state} who={to} picked={getSq} toggle={(sq) => setGetSq(flip(getSq, sq))} cash={getCash} setCash={setGetCash} jail={getJail} setJail={setGetJail} />
+      <Picker title={t('trade.give')} state={state} who={seat} picked={giveSq} toggle={(sq) => setGiveSq(flip(giveSq, sq))} cash={giveCash} setCash={setGiveCash} jail={giveJail} setJail={setGiveJail} />
+      <Picker title={t('trade.get')} state={state} who={to} picked={getSq} toggle={(sq) => setGetSq(flip(getSq, sq))} cash={getCash} setCash={setGetCash} jail={getJail} setJail={setGetJail} />
       </div>
       <Alert text={toast} />
       <div className="btns spacer">
-        <button className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn ghost" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn orange" disabled={empty} onClick={() => send({
           type: 'PROPOSE_TRADE', to,
           give: { cash: giveCash, squares: giveSq, jailCards: giveJail },
           get: { cash: getCash, squares: getSq, jailCards: getJail },
-        })}>Send offer</button>
+        })}>{t('tb.send')}</button>
       </div>
     </main>
   );
