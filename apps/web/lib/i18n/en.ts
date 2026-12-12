@@ -379,6 +379,22 @@ export const en = {
   "tut.skip": "Skip",
   "tut.next": "Next",
   "tut.play": "Let’s play",
+  "err.generic": "Something went wrong. Try again.",
+  "err.notYourTurn": "Not your turn",
+  "err.notHost": "Only the host can do that.",
+  "err.needPlayers": "Wait for at least one more player.",
+  "err.notReady": "{name} is not ready yet.",
+  "err.notInRoom": "You are not in this room.",
+  "err.started": "The game has already started.",
+  "err.noGame": "The game has not started.",
+  "auth.notSetUp": "Sign-in is not set up yet.",
+  "auth.network": "Could not reach the server. Check your data and try again.",
+  "auth.rate": "Too many tries. Wait a minute and try again.",
+  "auth.expired": "That code has expired. Ask for a new one.",
+  "auth.server": "The server had a problem. Try again in a moment.",
+  "auth.failed": "That did not work. Check it and try again.",
+  "auth.email": "Enter a valid email address.",
+  "auth.digits": "The code is the 6 to 8 digits in the email.",
 } as const;
 
 export type Key = keyof typeof en;

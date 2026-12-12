@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { AuthError, authConfigured, cleanEmail, isEmail, requestCode, verifyCode } from '@/lib/auth';
 import { syncProfile } from '@/lib/cloud';
 import { useT } from '@/lib/use-t';
+import type { Key } from '@/lib/i18n';
 
 /** "Save your progress": email a one-time code, type it in, and the record follows you to other phones. Guests skip it. */
 export function SigninScreen() {
@@ -15,11 +16,11 @@ export function SigninScreen() {
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Key | null>(null);
 
   const run = async (job: () => Promise<void>) => {
     setBusy(true); setProblem(null);
-    try { await job(); } catch (e) { setProblem(e instanceof AuthError ? e.message : 'Something went wrong. Try again.'); } finally { setBusy(false); }
+    try { await job(); } catch (e) { setProblem(e instanceof AuthError ? e.key : 'err.generic'); } finally { setBusy(false); }
   };
   const sendCode = () => run(async () => { await requestCode(email); setStep('code'); });
   const confirm = () => run(async () => { await verifyCode(email, code); await syncProfile(); router.push('/profile'); });
@@ -51,7 +52,7 @@ export function SigninScreen() {
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter' && code.length >= 6 && !busy) void confirm(); }} />
         </label>
       )}
-      {problem && <div className="toast" role="alert">{problem}</div>}
+      {problem && <div className="toast" role="alert">{t(problem)}</div>}
       <div className="spacer" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {step === 'email'
           ? <button className="btn orange" disabled={busy || !isEmail(email)} onClick={() => void sendCode()}>{busy ? t('signin.sending') : t('signin.continue')}</button>

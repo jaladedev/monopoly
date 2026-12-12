@@ -9,6 +9,7 @@ import { loadSettings } from '@/lib/settings';
 import { TURN_CHOICES, turnLabel } from '@/lib/countdown';
 import { CODE_LENGTH, cleanCode, codeFromScan, fetchPublicRooms, isCode, joinLink, loadName, makeCode, saveName } from '@/lib/online';
 import type { RoomError } from '@/lib/online';
+import { roomErrorText } from '@/lib/errors';
 import { QR } from '../QR';
 import { Alert, Dot } from './ui';
 import { useT } from '@/lib/use-t';
@@ -268,7 +269,7 @@ export function RoomProblem({ error, code }: { error: RoomError; code: string })
     started: { big: '…', title: t('room.startedTitle'), text: t('room.startedText', { code }) },
     not_found: { big: '?', title: t('room.missingTitle'), text: t('room.missingText', { code }) },
   } as const;
-  const c = copy[error.code as keyof typeof copy] ?? { big: '!', title: t('room.cantJoin'), text: error.message };
+  const c = copy[error.code as keyof typeof copy] ?? { big: '!', title: t('room.cantJoin'), text: roomErrorText(t, error.code) };
   return (
     <main className="screen light" style={{ paddingTop: 44, justifyContent: 'center', textAlign: 'center' }}>
       <div style={{ font: '700 54px var(--font-display, Space Grotesk), sans-serif' }} aria-hidden="true">{c.big}</div>

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSettings } from './settings';
 import { restoreLog } from '@lagos/engine';
 import type { Action, ChatMsg, ClientMsg, GameOptions, GameState, PublicLobby, PublicRoom, RoomSeat, ServerMsg } from '@lagos/engine';
+import { roomErrorText } from './errors';
+import { useT } from './use-t';
 
 /**
  * Where the rooms server lives. In production set NEXT_PUBLIC_ROOMS_URL (wss://…workers.dev).
@@ -104,6 +106,11 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [fatal, setFatal] = useState<RoomError | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const t = useT();
+  // The effect below opens one socket per room; it reads these through refs so it does not reconnect when they change.
+  const tRef = useRef(t); tRef.current = t;
+  const lobbyRef = useRef<PublicLobby | null>(null); lobbyRef.current = lobby;
+  const runningRef = useRef(false); runningRef.current = game !== null;
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const meRef = useRef<number | null>(null);
@@ -138,7 +145,10 @@ export function useRoom(code: string, name: string, opts: { create?: boolean; li
           case 'chat': setChat((c) => [...c, m.msg].slice(-30)); break;
           case 'host': if (m.id === meRef.current) setHostNotice(m.name); break;
           case 'error':
-            if (FATAL.has(m.code)) { stop = true; setFatal(m); ws.close(); } else setProblem(m.message);
+            // A closed door (full, started, not found) only ends things before we are in. Once welcomed, the same codes
+            // are ordinary problems (for example a double tap on Start), and must not throw the player out of the room.
+            if (FATAL.has(m.code) && meRef.current === null) { stop = true; setFatal(m); ws.close(); }
+            else setProblem(roomErrorText(tRef.current, m.code, { waiting: lobbyRef.current?.members.find((x) => !x.ready)?.name, gameRunning: runningRef.current }));
             break;
         }
       };
