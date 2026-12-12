@@ -91,5 +91,4 @@ Then:
 ## Known gaps before real users
 
 - The rooms server does not check sign-in yet. Seat tokens are random and private to each player, but not tied to a Supabase account.
-- Wrangler is on version 3 and prints an out-of-date warning. Upgrade to 4 in its own change and rerun `npm run e2e` and the other e2e scripts.
 - `npm run e2e:origin` only makes sense against a server started with `ALLOWED_ORIGINS` (see the comment at the top of `apps/rooms/scripts/origin.mjs`).

@@ -48,4 +48,4 @@
 - [x] Deploy files: `docs/deploy.md`, `.github/workflows/deploy.yml` (staging on main, production on `v*` tags, smoke test after each), `scripts/smoke.mjs`, `ALLOWED_ORIGINS` origin lock on the rooms server (`npm run e2e:origin -w @lagos/rooms`)
 - [ ] First real staging deploy (Cloudflare token, Vercel project, GitHub environment variables): nothing here has run on Cloudflare or Vercel yet, only locally
 - [ ] Supabase custom SMTP (the built-in sender is limited to 2 emails an hour and the team only) and an inbox test from Nigerian providers
-- [ ] Upgrade Wrangler 3 to 4 and rerun all `e2e:*` scripts
+- [x] Upgrade Wrangler 3 to 4 (4.173.1) and rerun all `e2e:*` scripts: all pass locally; the first real deploy with Wrangler 4 is still untried
