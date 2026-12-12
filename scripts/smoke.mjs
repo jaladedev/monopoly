@@ -11,8 +11,14 @@ let failed = false;
 const ok = (cond, msg) => { console.log(cond ? 'PASS' : 'FAIL', msg); if (!cond) failed = true; };
 
 try {
-  const res = await fetch(`${http}/rooms`, { headers: process.env.ORIGIN ? { Origin: process.env.ORIGIN } : {} });
-  const body = await res.json().catch(() => null);
+  // A fresh deploy can take a few seconds to reach every Cloudflare location, so an early 404 is retried before it counts as a failure.
+  let res, body;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    res = await fetch(`${http}/rooms`, { headers: process.env.ORIGIN ? { Origin: process.env.ORIGIN } : {} });
+    body = await res.json().catch(() => null);
+    if (res.ok && Array.isArray(body?.rooms)) break;
+    if (attempt < 5) await new Promise((r) => setTimeout(r, 3000));
+  }
   ok(res.ok && Array.isArray(body?.rooms), `GET /rooms answers with a list (${res.status})`);
 } catch (e) { ok(false, `GET /rooms reachable (${e.message})`); }
 
